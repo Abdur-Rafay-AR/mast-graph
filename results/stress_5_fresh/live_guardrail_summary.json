@@ -1,0 +1,65 @@
+{
+  "active_scope": "evidence_2_live_stress_test",
+  "scope_claims": {
+    "evidence_1_live_dormancy_audit": "Live Default-Threshold Specificity & Dormancy Audit (t >= 4, R_dyad > 0.70, rho_adj < -0.25, V_sink_late < 0.15): measures trigger rate, CPU check latency, and non-triggered sampling variance floor. Non-triggered pass deltas reflect API sampling noise and MUST NOT be attributed to the guardrail.",
+    "evidence_2_live_stress_test": "Live Loosened-Threshold Routing Stress Test (e.g., t >= 2, R_dyad > 0.30): verifies online metric->trigger->reroute mechanics without runaway cascades on live LLM rollouts; NOT a standalone efficacy metric.",
+    "evidence_3_offline_counterfactual": "Offline Historical Counterfactual Simulation (N = 263 flagged failing MAST-Data traces in data/mast_graph_empirical_results.json): quantifies structural metric and classifier risk shifts on pathological traces, distinct from live pass rates."
+  },
+  "run_config": {
+    "engine": "rest",
+    "provider": "gemini",
+    "model": "gemini-2.5-flash",
+    "task": "humaneval",
+    "num_tasks": 5,
+    "temperature": 0.0,
+    "max_turns": 16,
+    "min_turn": 2,
+    "r_dyad_threshold": 0.3,
+    "rho_adj_threshold": -0.25,
+    "v_sink_threshold": 0.15,
+    "cooldown_turns": 3,
+    "dry_run": false
+  },
+  "summary": {
+    "baseline": {
+      "n": 5,
+      "passed": 5,
+      "pass_rate_pct": 100.0,
+      "trigger_rate_pct": 0.0,
+      "mean_turns": 3.2,
+      "mean_total_tokens": 2445.4,
+      "mean_cpu_latency_ms": 0.0
+    },
+    "guardrail": {
+      "n": 5,
+      "passed": 5,
+      "pass_rate_pct": 100.0,
+      "trigger_rate_pct": 100.0,
+      "mean_turns": 3.2,
+      "mean_total_tokens": 1781.6,
+      "mean_cpu_latency_ms": 1.563
+    },
+    "stratified": {
+      "paired_tasks_total": 5,
+      "non_triggered_pairs": {
+        "n": 0,
+        "baseline_passed": 0,
+        "guardrail_passed": 0,
+        "baseline_pass_rate_pct": null,
+        "guardrail_pass_rate_pct": null,
+        "noise_floor_diff_pp": null,
+        "note": "Dormant pairs (triggers == 0): both conditions run unmodified baseline routing; any pass-rate difference is sampling noise floor."
+      },
+      "triggered_pairs": {
+        "n": 5,
+        "baseline_passed": 5,
+        "guardrail_passed": 5,
+        "small_sample_count_only": false,
+        "baseline_pass_rate_pct": 100.0,
+        "guardrail_pass_rate_pct": 100.0,
+        "note": "Causal intervention subset (triggers > 0)."
+      }
+    }
+  },
+  "table_markdown": "| Metric | Baseline (No Guardrail) | MAST-Graph Runtime Guardrail |\n|---|---|---|\n| Task Success / Pass Rate (Overall) | 100.0% (5/5) | 100.0% (5/5) |\n| Guardrail Trigger Rate (%) | 0.0% (0/5) | 100.0% |\n| Mean Turns & LLM Tokens / Task | 3.20 turns / 2445 tok | 3.20 turns / 1782 tok |\n| Guardrail CPU Latency (ms/check) | N/A | 1.563 ms |\n| Non-Triggered Subset (Noise Floor, n=0) | 0/0 (n=0) | 0/0 (n=0) |\n| Triggered Subset (Guardrail Effect, n=5) | 100.0% (5/5) | 100.0% (5/5) |\n\n**Active Scope Tag:** `evidence_2_live_stress_test` -- Live Loosened-Threshold Routing Stress Test (e.g., t >= 2, R_dyad > 0.30): verifies online metric->trigger->reroute mechanics without runaway cascades on live LLM rollouts; NOT a standalone efficacy metric."
+}

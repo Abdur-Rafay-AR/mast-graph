@@ -1,0 +1,487 @@
+%% Submissions for peer-review must enable line-numbering
+%% using the lineno option in the \documentclass command.
+%%
+%% Camera-ready submissions do not need line numbers, and
+%% should have this option removed.
+
+\documentclass[fleqn,10pt,lineno]{wlpeerj}
+
+\usepackage{array}
+\usepackage{url}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% Prevent sparse float-only pages and eliminate large gaps between stacked tables/figures
+\renewcommand{\topfraction}{0.90}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.75}
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\makeatletter
+\setlength{\@fptop}{0pt}
+\setlength{\@fpsep}{12pt}
+\setlength{\@fpbot}{0pt plus 1fil}
+\makeatother
+
+\title{MAST-Graph: Graph-Structural Analysis of Multi-Agent LLM Failure Modes}
+
+\author[1]{Abdur Rafay}
+\author[1]{Nabia Khalid}
+\author[1]{Arif Ur Rahman}
+\author[2,3]{Harun Elkiran}
+\author[4]{Jawad Rasheed}
+\author[5]{Sultan Alyami}
+\author[6,7]{Asadullah Shaikh}
+
+\affil[1]{Department of Computer Science, Bahria University, Islamabad, Pakistan}
+\affil[2]{Department of Cyber Security Engineering, Yıldız Technical University, Istanbul, 34220, Türkiye}
+\affil[3]{Faculty of Engineering and Natural Sciences, Istanbul Medipol University, Istanbul, 34810, Türkiye}
+\affil[4]{Clean Energy Technologies Institute, Yıldız Technical University, Istanbul, 34220, Türkiye}
+\affil[5]{Department of Computer Science, College of Computer Science and Information Systems, Najran University, Najran 61441, Saudi Arabia}
+\affil[6]{Department of Information Systems, College of Computer Science and Information Systems, Najran University, Najran 61441, Saudi Arabia}
+\affil[7]{Science and Engineering Research Centre, Najran University, Najran 61441, Saudi Arabia}
+\corrauthor[4]{Jawad Rasheed}{jawad.rasheed@yildiz.edu.tr}
+
+% \keywords{Failure taxonomy, graph-structural analysis, large language models, mixed-effects models, multi-agent systems, network topology}
+
+\begin{abstract}
+To facilitate the diagnostic analysis of multi-agent systems built on large language models (MAS) that fail during execution, current post hoc diagnostic tools such as EDGE and MAScope analyze full execution transcripts. However, these tools require LLM-as-a-judge calls, which add latency and API cost and are only applicable after a run ends. To address these limitations, we propose MAST-Graph, a text-free diagnostic framework that represents multi-agent execution traces as directed, weighted multigraphs of agents and tools ($G_{AT}$) and of agents only ($G_{A}$), alongside early, middle, and late temporal tertile slices. We compute twelve size-normalized topological metrics on $1,537$ unique, non-empty traces from seven frameworks in MAST-Data and analyze them using Generalized Linear Mixed-Effects Models (GLMMs) with a framework-level random intercept and log turn-volume control ($\log L_{AT}$). Eleven of the twelve metrics significantly distinguish failed from successful runs under false discovery rate control. In nested GLMM variance decomposition, combined fixed effects (topology plus $\log L_{AT}$) account for $R_{m,\mathrm{full}}^{2} = 0.373$ of latent log-odds variance in overall failure ($0.567$ for Category~1), within which runtime topology alone accounts for $R_{m,\mathrm{topo}}^{2} = 0.174$ overall ($0.323$ Category~1; $0.206$ Category~2 vs.\ $0.117$ for turn volume alone) and adds $+0.197$ overall ($+0.200$ Category~1, $+0.123$ Category~2) beyond turn volume, whereas turn volume dominates repetition and termination modes ($R_{m,\mathrm{vol}}^{2} = 0.650$). Under a matched Random Forest evaluation protocol, $G_{AT}$ topology alone (M2: $0.755$ macro-F1, $\mathrm{AUROC} = 0.826$) outperforms agent-only volume ($0.719$) and matches dual-graph volume ($0.749$), spectral/motif descriptors ($0.752$), a 2-layer Graph Isomorphism Network ($0.756$), and text baselines ($0.734$--$0.748$). Combined volume and $G_{AT}$ topology (M3: $0.769$ macro-F1, $\mathrm{AUROC} = 0.850$ in $<2$~ms CPU per trace) outperforms text baselines ($p = 0.008$) and dual-graph volume ($p = 0.001$) and reaches $0.729$ macro-F1 at the $25\%$ trace prefix (vs.\ $0.716$ for matched-RF prefix volume), while matching a Random Forest over all six volume and transcript-length features ($0.767$, $p = 0.520$). Conversely, text baselines ($0.489$--$0.510$) and six-feature volume/length ($0.471$) outperform M3 ($0.459$) on the $14$ fine-grained failure modes, and zero-shot leave-one-framework-out transfer ($0.542$) trails dual-graph volume ($0.559$ RF; $0.593$ linear agent-only) and TF-IDF text ($0.572$--$0.576$) without few-shot calibration. Overall, interaction-graph topology provides a fast, complementary structural signal for within-framework macro-category triage, Category~2 misalignment attribution, and early-prefix screening rather than replacing full-trace volume or semantic text cues on fine-grained modes.
+\end{abstract}
+
+\begin{document}
+
+\raggedbottom
+\maketitle
+\thispagestyle{empty}
+
+\section*{Introduction}
+
+Multi-agent large language model systems (MAS) coordinate specialized agents---such as planners, programmers, reviewers, and tool executors---across conversational \citep{wu2024autogen,hong2024metagpt} and software-engineering frameworks \citep{qian2024chatdev,phan2024hyperagent}. Despite modular specialization, MAS frequently suffer from coordination breakdowns \citep{guo2024survey,wang2024survey}. In the MAST-Data benchmark \citep{cemri2025mast}, multi-agent frameworks evaluated on tasks such as SWE-bench \citep{jimenez2024swebench} and AppWorld \citep{trivedi2024appworld} failed in $47.9\%$ (AG2) to $96.7\%$ (AppWorld and OpenManus) of runs due to specification violations, omitted context, repetitive call loops, and premature termination \citep{cemri2025mast,zhou2026messages}.
+
+To analyze these breakdowns, \cite{cemri2025mast} introduced the $14$-mode Multi-Agent System Failure Taxonomy (MAST) and the MAST-Data corpus of $1,642$ execution logs across seven frameworks (ChatDev, MetaGPT, HyperAgent, AG2, Magentic-One, AppWorld, and OpenManus). Of these logs, $1,638$ carry complete binary annotations---produced by \cite{cemri2025mast}'s calibrated LLM-as-a-Judge pipeline rather than full-corpus manual labeling---grouped into System Design and Specification (Category~1), Inter-Agent Misalignment (Category~2), and Task Verification and Termination Failures (Category~3); removing $101$ duplicate or empty trajectories yields $1,537$ unique, non-empty traces. Whereas existing LLM-judge diagnostic tools evaluate full message transcripts after execution finishes \citep{liu2026mascope,hou2026edge,zhang2025whowhen}, MAST-Graph models structural interaction metadata alone (agents, tools, and temporal turn tertiles, illustrated in Figures~\ref{fig:pipeline} and~\ref{fig:topologies}) without reading message text.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{Figure1_Pipeline.pdf}
+\caption{Overview of the analytical and diagnostic workflow of MAST-Graph on $N = 1,638$ annotated traces from 7 MAS frameworks (Step~1 shows pre-deduplication per-framework counts). After removing 101 duplicate or empty trajectories, the deduplicated corpus of $N = 1,537$ unique traces is converted into Agent+Tool multigraphs ($G_{AT}$), Agent-Only multigraphs ($G_{A}$), and temporal tertile graphs ($G_{early}, G_{mid}, G_{late}$) for metric extraction, mixed-effects GLMM variance attribution, and classification (Steps~2--5).}
+\label{fig:pipeline}
+\end{figure}
+
+This paper makes four contributions:
+\begin{enumerate}[noitemsep]
+\item \textit{Dual-graph and temporal formalism.} Each MAST-Data trace is represented as an Agent+Tool multigraph ($G_{AT}$) and an Agent-Only subgraph ($G_{A}$), partitioned into temporal tertiles ($G_{early}, G_{mid}, G_{late}$) under broadcast normalization ($1/|R_{t}|$), with all primary evaluations conducted on the $1,537$ unique, non-empty traces.
+\item \textit{Twelve a priori topological metrics.} Twelve metrics normalized for team size $|V|$ and density $D$ are evaluated \citep{freeman1978centrality,garlaschelli2004reciprocity,clauset2004modularity}; under Benjamini--Hochberg FDR control, $11$ of the $12$ significantly differentiate failed from successful runs.
+\item \textit{Framework-controlled variance attribution.} Binomial GLMMs with framework random intercepts \citep{nakagawa2013r2} decompose marginal variance into topology alone ($R_{m,\mathrm{topo}}^{2}$), turn volume alone ($R_{m,\mathrm{vol}}^{2}$), and combined fixed effects ($R_{m,\mathrm{full}}^{2}$), isolating where runtime structure explains failure beyond framework design and trace length.
+\item \textit{Matched-baseline triage and early-prefix forecasting.} Under a matched Random Forest protocol, we benchmark $G_{AT}$ topology and combined volume+topology features against volume, TF-IDF, neural text, and learned graph encoders across 5-fold CV, leave-one-framework-out generalization (LOFOG), and early trace prefixes ($25$--$50\%$ of events).
+\end{enumerate}
+
+\subsection*{Related Work}
+
+\subsubsection*{Multi-Agent Failure Taxonomies and Graph-Guided Diagnosis}
+Surveys show that MAS often fail from poor orchestration rather than weak base models \citep{guo2024survey,wang2024survey}. Beyond MAST \citep{cemri2025mast}, complementary benchmarks catalog agentic errors (TRAIL \citep{deshpande2025trail}; AgentDebug \citep{zhu2025where}) or inject synthetic faults into communication topologies \citep{zhou2026messages,zhang2026telemetry,huang2025resilience} and measure structural coupling or propagation \citep{parks2026predictive,chen2026diversity,shen2025propagation}. Instance-level fault-localization and dependency-graph methods---including Who\&When \citep{zhang2025whowhen}, GraphTracer \citep{zhang2025graphtracer}, TraceElephant \citep{chen2026elephant}, AgentLocate \citep{xia2026agentlocate}, EDGE \citep{hou2026edge}, DeFA \citep{deng2026defa}, BLADE \citep{guo2026blade}, and the lightweight GNN-based AFANet \citep{li2026afanet}---rely on neural encoders, counterfactual LLM rollouts, or semantic/step-text auditing of full transcripts, while step-wise runtime monitors such as EAGER \citep{zhang2026eager} and \cite{dubey2026realtime} use text embeddings or token log-probabilities. Network science links path length \citep{watts1998smallworld}, assortativity \citep{newman2002assortative}, centrality \citep{freeman1978centrality}, reciprocity \citep{garlaschelli2004reciprocity}, and modularity \citep{clauset2004modularity} to distributed-system resilience. MAST-Graph isolates purely structural interaction metadata $(u_k, v_k, t_k, \tau_k)$ without text or token telemetry.
+
+\subsubsection*{Methodological Positioning Relative to MAScope, EDGE, and AFANet}
+Table~\ref{tab:positioning} positions MAST-Graph relative to concurrent graph-based MAS diagnostic methods---MAScope \citep{liu2026mascope}, EDGE \citep{hou2026edge}, and AFANet \citep{li2026afanet}---as well as recent semantic monitors.
+
+\begin{table}[htbp]
+\centering
+\caption{Position of MAST-Graph Among Current Diagnostic and Monitoring Frameworks.}
+\label{tab:positioning}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.25}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|L{2.2cm}|L{2.7cm}|L{2.4cm}|L{2.1cm}|L{2.2cm}|L{2.4cm}|}
+\hline
+\textbf{Framework} & \textbf{Graph Ontology} & \textbf{Text / LLM Access} & \textbf{Early (Prefix) Prediction} & \textbf{Framework Confound Control} & \textbf{Inference Cost / Latency} \\
+\hline
+Vanilla LLM Judge \citep{cemri2025mast,liu2026mascope} & Flat transcript & Full text + paid LLM & No (post-hoc) & No & High (1 LLM API call/trace)$^{*}$ \\ \hline
+MAScope \citep{liu2026mascope} & 4 fixed topologies & Full text + paid LLM prompt & No (post-hoc) & No & High (TSE + 1 LLM API call)$^{*}$ \\ \hline
+EDGE \citep{hou2026edge} & DAG of semantic errors & Full text + paid LLM + rollouts & No (post-hoc) & No & Very High (multiple LLM calls + rollouts)$^{*}$ \\ \hline
+AgentLocate \citep{xia2026agentlocate} / BLADE \citep{guo2026blade} & Trajectory / audited handoffs & Full text + LLM calls & No (post-hoc) & No & High (multiple LLM calls)$^{*}$ \\ \hline
+AFANet \citep{li2026afanet} & Conversation graph & Step-level text features (no LLM) & No (post-hoc) & No & Low (lightweight GNN + TTA) \\ \hline
+EAGER \citep{zhang2026eager} & Dual-encoder reasoning trace & Trace text embeddings (no LLM judge) & Yes (step-wise) & No & Low (encoder inference) \\ \hline
+Dubey \citep{dubey2026realtime} & None (step telemetry sequence) & Step embeddings + token logprobs & Yes (step-wise) & No & $\sim 200~\mu$s/step CPU \\ \hline
+\textbf{MAST-Graph (Ours)} & \textbf{Continuous $G_{AT}$ agent+tool interaction multigraph \& tertiles} & \textbf{No text / no embeddings / no LLM} & \textbf{Yes (25\%--50\% of turns)} & \textbf{Yes (Binomial GLMM + LOFOG)} & \textbf{1.5--1.7 ms CPU / Zero tokens} \\
+\hline
+\end{tabular}%
+}
+\par\vspace{3pt}\noindent\footnotesize $^{*}$External LLM-judge latency/cost entries summarize the inference mechanism reported in the cited works \citep{cemri2025mast,liu2026mascope,xia2026agentlocate,hou2026edge,guo2026blade}; wall-clock API times were not re-benchmarked locally, whereas MAST-Graph and \cite{dubey2026realtime} reflect local CPU inference ($1.5$--$1.7$~ms/trace for M2--M3 on Python~3.11; $\sim 200~\mu\text{s}$/step reported by \cite{dubey2026realtime}).\normalsize
+\end{table}
+
+\paragraph{Relative to MAScope \citep{liu2026mascope}, EDGE \citep{hou2026edge}, and AFANet \citep{li2026afanet}.} MAScope maps $851$ cleaned MAST traces (\texttt{MAST-clean}) into four discrete topology buckets and feeds the bucket label into a zero-shot LLM-as-a-Judge prompt (TC-Judge), improving 14-Mode Macro-F1 of \texttt{gpt-mini} from $0.173$ to $0.350$ ($0.346$ with predicted topology), while EDGE builds a semantic Error Dependency Graph validated via counterfactual LLM rollouts. Most closely in computational efficiency, AFANet \citep{li2026afanet} avoids LLM reasoning by combining step-level semantic text features with agent-level conversation graphs in a lightweight GNN (plus test-time adaptation). However, AFANet targets \emph{post-hoc Agent Failure Attribution}: given an already-failed trajectory, it identifies which agent(s) and error type caused the failure. MAST-Graph addresses a distinct task and analytical question in four respects: (1) \textit{Failure Triage \& Prefix Forecasting vs.\ Culprit Localization:} we distinguish failed from successful trajectories and classify multi-label MAST categories and $14$ modes across complete and partial ($25$--$50\%$ prefix) traces rather than attributing culprit agents within known-failed runs; (2) \textit{Purely Text-Free Topology:} we isolate $12$ a priori invariants on $G_{AT}$, $G_A$, and temporal tertiles without step-level semantic text features; (3) \textit{CPU Tabular Footprint:} we run in $<2$~ms on CPU without neural message passing; and (4) \textit{Framework Confound Control:} we use mixed-effects GLMMs and nested $R^2$ decomposition to separate runtime topological signal from static framework design and trace volume across seven frameworks.
+
+\section*{Methods}
+
+\subsection*{Execution Traces and Primary Dual-Graph Formalism}
+Let $C = \{T_{1}, \dots, T_{N}\}$ denote the corpus of $N = 1,638$ fully annotated multi-agent execution traces (among $1,642$ logs in MAST-Data \citep{cemri2025mast}, yielding $N = 1,537$ unique, non-empty trajectories after removing $101$ duplicate or empty logs). In the upstream release (\texttt{MAD\_full\_}\allowbreak\texttt{dataset.json}), the $14$-mode binary failure labels (\texttt{mast\_}\allowbreak\texttt{annotation}) were produced by \cite{cemri2025mast}'s automated LLM-as-a-Judge pipeline---calibrated against expert human annotations ($\kappa = 0.88$ human inter-annotator agreement reported during taxonomy development)---rather than manual human labeling across all $1,642$ logs. Throughout this paper, all primary statistical tests, GLMMs, and classification benchmarks are evaluated strictly on the deduplicated $N = 1,537$ corpus, whereas $N = 1,638$ refers specifically to the full annotated corpus used for the grouped-by-hash cross-validation sensitivity check. Each trace $T_{i}$ is a sequence of $L_{i}$ interaction events $e_{k} = (u_{k}, v_{k}, t_{k}, \tau_{k})$ for $k \in \{1, \dots, L_{i}\}$, where $u_{k}$ is the sending entity, $v_{k}$ is the receiving entity, $t_{k}$ is the turn index, and $\tau_{k} \in \{\text{peer}, \text{broadcast}, \text{tool}\}$ is the communication medium. Tool-intensive frameworks such as AppWorld \citep{trivedi2024appworld}, HyperAgent \citep{phan2024hyperagent}, OpenHands \citep{wang2025openhands}, and OpenManus \citep{liang2025openmanus} frequently enter repeated tool-retry loops that become invisible when tool nodes are stripped \citep{chen2026elephant}. MAST-Graph therefore uses the Agent+Tool Heterogeneous Graph $G_{AT} = (V_{A} \cup V_{T}, E_{AT}, W_{AT})$ as its primary representation, where $V_{T}$ denotes tools and environments alongside active agents $V_{A}$, and uses the Agent-Only Directed Multigraph $G_{A} = (V_{A}, E_{A}, W_{A})$ as an ablation. Parallel directed edges from $u$ to $v$ are aggregated into edge weight $w_{uv} = |\{k : u_{k} = u, v_{k} = v\}|$.
+
+\subsection*{Broadcast Normalization and Temporal Tertiles}
+Broadcast frameworks such as MetaGPT \citep{hong2024metagpt} route a single message sent by agent $u$ at turn $t$ to a recipient subset $R_{t} \subseteq V \setminus \{u\}$. Unweighted fan-out assigns a unit weight to each recipient, inflating weighted turn density $D_{w} = W / (L(|V|-1))$ and distorting hub asymmetry in the $618$ broadcast-containing traces of the deduplicated corpus ($40.2\%$). Under our broadcast normalization rule, each broadcast carries a total turn weight of $1$, divided equally across active recipients:
+\begin{equation}
+\Delta w_{uv}(t) = \frac{1}{|R_{t}|} \quad \text{for all } v \in R_{t}
+\label{eq:broadcast}
+\end{equation}
+
+Each trace $T_{i}$ is also partitioned into three equal-length turn tertiles separating early task decomposition from late verification: $G_{early}$ (turns $1$ to $\lfloor L_{i}/3 \rfloor$), $G_{mid}$ (turns $\lfloor L_{i}/3 \rfloor + 1$ to $\lfloor 2L_{i}/3 \rfloor$), and $G_{late}$ (turns $\lfloor 2L_{i}/3 \rfloor + 1$ to $L_{i}$). Replacing Eq.~(\ref{eq:broadcast}) with naive fan-out ($\Delta w_{uv} = 1.0$) leaves simple edge presence density $D$ unchanged, but inflates broadcast-trace weighted density $D_{w}$ by $\sim 15\%$, inflates AG2 broadcast turn asymmetry $A_{turn}$ by $\sim 39\%$, and lowers modularity $Q_{mod}$ by $\sim 23\%$, while the downstream M3 classifier remains stable under either rule (see Results). Note that because $G_{early}$, $G_{mid}$, and $G_{late}$ depend on total completed trace length $L_{i}$, $V_{sink}^{late}$ is a post-hoc/tertile feature; in causal prefix experiments, temporal deltas are instead computed strictly within the observed prefix.
+
+\subsection*{A Priori Selection of 12 Normalized Metrics}
+Active team size $|V|$ ranges from $2$ to $10+$ across frameworks, skewing unnormalized degree metrics. All $12$ topological metrics and four directional hypotheses (H1--H4) were specified a priori from network science principles \citep{freeman1978centrality,garlaschelli2004reciprocity,clauset2004modularity} prior to statistical testing, rather than selected post hoc. Each metric is normalized for graph size $|V|$ and density $D$ (Table~\ref{tab:metrics}): Degree--Strength Out- and In-Centralization ($C_{out}, C_{in}$; an equal blend of unweighted Freeman degree centralization \citep{freeman1978centrality} and maximum normalized node strength share), Star Dominance Score ($S_{star}$), density-adjusted weighted reciprocity ($\rho_{adj}$) \citep{garlaschelli2004reciprocity}, size-normalized Turn-Taking Asymmetry ($A_{turn}$), Dyadic Concentration ($R_{dyad}$), Directed Graph Density ($D$), Normalized Path Length ($d_{short}$), Greedy Modularity ($Q_{mod}$) via the Clauset--Newman--Moore algorithm on the undirected weighted projection \citep{clauset2004modularity}, Maximum Betweenness Centrality ($C_{btw}$), Isolated/Silent Node Ratio ($I_{iso}$), and Late-Stage Verifier Sink ($V_{sink}^{late}$, computed on $G_{late}$). For minimal $|V| = 2$ graphs where Freeman centralization denominators vanish, indicator-guarded fallbacks prevent division by zero ($k^* - k_{\min}$ for the binary term, and $0$ for $C_{btw}$ and $Q_{mod}$ when $|V| < 3$). All Variance Inflation Factors remain below $5.0$ ($\mathrm{VIF} < 5.0$), confirming absence of severe multicollinearity.
+
+\begin{table}[htbp]
+\centering
+\caption{Topological Metric Definitions, Exact Normalizations, and Non-Overlapping Binary Mann--Whitney U Tests vs.\ Success ($N = 1,537$).}
+\label{tab:metrics}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.25}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|L{1.05cm}|L{2.95cm}|L{4.55cm}|L{3.35cm}|L{2.70cm}|}
+\hline
+\textbf{ID} & \textbf{Metric Symbol \& Name} & \textbf{Exact Mathematical Definition \& Bounds} & \textbf{Binary MWU vs.\ Success (Cat 1--3 FDR $q$)} & \textbf{Role / Hypothesis} \\
+\hline
+M1--M2 & $C_{out}, C_{in}$ (Degree--Strength Cent.) & $\frac{1}{2}\frac{\sum_{v} (k^* - k(v))}{(|V|-1)(|V|-2)} + \frac{1}{2}\frac{\max_v s(v)}{W} \in [0, 1]$ ($k^*{-}k_{\min}$ binary term at $|V|=2$) \citep{freeman1978centrality} & $C_{out}$: ns ($q \ge 0.64$); $C_{in}$: $r_{rb} = +0.33$, Cat 1--3 $q \le 6.9 \times 10^{-16}$ & H1: Hub asymmetry \\ \hline
+M3 & $S_{star}$ (Star Dominance Score) & $\max_{u} (s_{out}(u)+s_{in}(u)) / (2W) \in [0, 0.5]$ & Cat 2--3 $q \le 4.6 \times 10^{-2}$ (Cat 1 ns, $q = 0.20$) & H1: Monopolistic coordinator hub \\ \hline
+M4 & $\rho_{adj}$ (Adjusted Reciprocity) & $(r_w - D) / (1 - D) \in [-1, 1]$, where $r_w = \frac{1}{W}\sum_{u \neq v}\min(w_{uv}, w_{vu})$ \citep{garlaschelli2004reciprocity} & $r_{rb} = +0.44$, Cat 1--3 $q \le 2.9 \times 10^{-30}$ & Higher in Fail due to retry loops (GLMM $\rho_{adj} < 0 \to$ M1.3/1.5) \\ \hline
+M5 & $A_{turn}$ (Turn-Taking Asymmetry) & Size-normalized Gini $\frac{\sum_{i=1}^{|V|}(2i-|V|-1)s_{out}^{(i)}}{(|V|-1)\sum_i s_{out}^{(i)}} \in [0, 1]$ & $r_{rb} = +0.35$, Cat 1--3 $q \le 2.4 \times 10^{-26}$ & H2 (+): Skewed monologue $\to$ Cat 2 \\ \hline
+M6 & $R_{dyad}$ (Dyadic Concentration) & $\max_{u<v} (w_{uv} + w_{vu}) / W \in [0, 1]$ & $r_{rb} = +0.07$, Cat 1--3 $q \le 4.6 \times 10^{-2}$ & H4 (+): Construct validation (Mode 1.3) \\ \hline
+M7 & $D$ (Directed Graph Density) & $|E_{simple}| / (|V|(|V| - 1)) \in [0, 1]$ & $r_{rb} = -0.36$, Cat 1--3 $q \le 2.9 \times 10^{-22}$ & Coupling density ($0.635$ Succ vs.\ $0.42$--$0.45$ Fail) \\ \hline
+M8 & $d_{short}$ (Normalized Path Length) & $L_{short} / (|V_{lcc}| - 1)$ on undirected LCC ($0$ if $|V_{lcc}| \le 1$) $\in [0, 1]$ & $r_{rb} = -0.09$, Cat 1--3 $q \le 4.6 \times 10^{-2}$ & Multi-hop relay elongation \\ \hline
+M9 & $Q_{mod}$ (Greedy Modularity) & Clauset--Newman--Moore modularity on undirected weighted graph ($0$ if $|V|<3$ or $|E|<2$) $\in [-0.5, 1]$ \citep{clauset2004modularity} & $r_{rb} = +0.31$, Cat 1--3 $q \le 6.0 \times 10^{-16}$ & H1 (+): Sub-team clique siloing (Mode 2.3) \\ \hline
+M10 & $C_{btw}$ (Max Betweenness Cent.) & $\max_{v} C_{B}(v)$ on unweighted directed graph ($0$ if $|V|<3$) $\in [0, 1]$ \citep{freeman1978centrality} & $r_{rb} = +0.19$, Cat 1--3 $q \le 2.0 \times 10^{-7}$ & Information brokerage bottleneck \\ \hline
+M11 & $I_{iso}$ (Isolated/Silent Node Ratio) & $|\{v : s_{out}(v)+s_{in}(v) \le W/(3|V|)\}| / |V| \in [0, 1]$ & $r_{rb} = +0.14$, Cat 1--3 $q \le 2.1 \times 10^{-10}$ & Marginalized/bypassed agent personas \\ \hline
+M12 & $V_{sink}^{late}$ (Late Verifier Sink) & $\max_{v} (s_{in}/W_{late}) \cdot (s_{in}/(s_{in}+s_{out}))$ in $G_{late}$ (all turns if $L < 3$) $\in [0, 1]$ & $r_{rb} = -0.21$, Cat 1--3 $q \le 4.0 \times 10^{-7}$ & H3 (-): Construct validation (Cat 3) \\
+\hline
+\end{tabular}%
+}
+\par\vspace{3pt}\noindent\footnotesize \textit{Note:} All tests are two-sided Mann--Whitney U (MWU) comparisons on $G_{AT}$ against the mutually exclusive failure-free Success group ($n = 395$) on the deduplicated $N = 1,537$ corpus (RQ1). Positive rank-biserial correlations ($r_{rb}$) denote higher metric values in Any-Failure ($n = 1,142$) than in Success. Reported $q$-values are Benjamini--Hochberg FDR-adjusted across the $m = 36$ category-vs.-Success tests ($q_{c1}, q_{c2}, q_{c3}$, distinct from the $m = 12$ Any-Failure tests $q_{fail}$ and from RQ2 GLMM $q_{fam}/q_{global}$).\normalsize
+\end{table}
+
+\subsection*{Research Questions, Hypotheses, and Construct Validation}
+The empirical study addresses three research questions:
+\begin{itemize}[noitemsep]
+\item \textbf{RQ1 (Macro-Category Differentiation):} Do the macro failure categories in MAST generate interaction graphs with distinct structural distributions relative to failure-free runs?
+\item \textbf{RQ2 (Mode-Level Identification):} Controlling for framework identity and turn volume, which topological metrics associate with individual failure modes?
+\item \textbf{RQ3 (Predictive Power Across Modalities):} How accurately do fast non-parametric classifiers trained on topological metrics predict failure categories and modes---including on unseen frameworks---compared with transcript volume, TF-IDF/neural text, and learned graph baselines?
+\end{itemize}
+
+Four directional hypotheses, grounded in organizational coordination and network science \citep{zhou2026messages,freeman1978centrality,garlaschelli2004reciprocity}, are summarized in Table~\ref{tab:hypotheses}, and empirical $G_{AT}$ example traces from MAST-Data are shown in Figure~\ref{fig:topologies}. In Figure~\ref{fig:topologies}(a), a ChatDev trace splits into sub-team cliques; in Figure~\ref{fig:topologies}(b), an OpenManus trace delegates unidirectionally; in Figure~\ref{fig:topologies}(c), a Magentic-One trace scatters late-stage routing with silent roles; and in Figure~\ref{fig:topologies}(d), a MetaGPT trace locks into a two-node ping-pong loop. Hypotheses H3 and H4 serve as construct-validity checks verifying that our graph invariants reflect MAST codebook definitions, whereas H1 and H2 test emergent structural mechanisms:
+\begin{itemize}[noitemsep]
+\item \textbf{H1 (Star Coordinator $\to$ Modes 1.1 and 1.2):} High $C_{out}$, $S_{star}$, and $Q_{mod}$ will associate with Category~1 specification failures (Modes~1.1, 1.2, 1.4) and task derailment (Mode~2.3).
+\item \textbf{H2 (Unidirectional Pipeline $\to$ Category 2):} Low reciprocity ($\rho_{adj} < 0$) and high turn-taking asymmetry ($A_{turn}$) will associate with Category~2 misalignment (Modes~2.2, 2.4, 2.5) where feedback or clarification is suppressed.
+\item \textbf{H3 (Missing Late Sink $\to$ Category 3):} Low late-stage verifier sink concentration ($V_{sink}^{late}$ in $G_{late}$) will associate with Category~3 verification failures (Modes~3.1--3.3).
+\item \textbf{H4 (Dyadic Lock-In $\to$ Mode 1.3):} High dyadic concentration ($R_{dyad}$) in $G_{A}$ and $G_{AT}$ will associate with Mode~1.3 (step repetition).
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{A Priori Structural Failure Hypotheses (H1--H4) and Empirical Support Summary.}
+\label{tab:hypotheses}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.25}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|L{2.4cm}|L{2.1cm}|L{2.5cm}|L{4.1cm}|L{3.9cm}|}
+\hline
+\textbf{Hypothesis \& Signature Type} & \textbf{Primary Graph Metrics} & \textbf{Target Category \& Modes} & \textbf{Structural Mechanism} & \textbf{Status (RQ1/RQ2)} \\
+\hline
+H1: Monopolistic Star Hub \& Siloing & High $C_{out}$, High $S_{star}$, High $Q_{mod}$ & Cat 1: Design (1.1, 1.2, 1.4) \& Mode 2.3 & Emergent: Agents become isolated from each other due to central broadcast and sub-team clique siloing ($Q_{mod}, \beta = +0.91$), leading to specification violations and derailment. & Partly supported: $Q_{mod}$ predicts Modes 1.1 and 2.3; $C_{out}$ shows a marginal trend on Mode 1.2 ($q_{global} = 0.053$); $S_{star}$ does not reach $q_{global} < 0.05$ on Modes 1.1--1.2. \\ \hline
+H2: Unidirectional Pipeline & $\rho_{adj} < 0$, High $A_{turn}$ & Cat 2: Misalignment (Modes 2.2, 2.4, 2.5) & Emergent: Feedback and clarification requests are suppressed by sequential, unidirectional handoffs. & Partly supported: $A_{turn}$ predicts Modes 2.2 and 2.5 ($\beta = +0.58, +1.07$); full-trace $\rho_{adj}$ is higher in failed runs (RQ1 $r_{rb} = +0.44$) due to retry loops and in the RQ2 GLMM predicts Modes 1.3 and 1.5 ($\beta = -0.77, -0.90$), not Category 2. \\ \hline
+H3: Missing Late Sink & Low $V_{sink}^{late}$ in $G_{late}$ & Cat 3: Verification (Modes 3.1, 3.2, 3.3) & Construct Validation: In the final tertile, execution scatters among peer nodes without reaching a designated verification sink. & Supported in RQ1 ($V_{sink}^{late}$ is lower in Category 3 traces, $q_{c3} = 4.0 \times 10^{-7}$); in the RQ2 GLMM (Figure~\ref{fig:rq2_glmm}(a)), $V_{sink}^{late}$ does not reach $q_{global} < 0.05$ on Modes 3.1--3.3 (where $A_{turn}$ and $D$ dominate). \\ \hline
+H4: Dyadic Loop Lock-In & High $R_{dyad}$ in $G_{AT}, G_{A}$ & Mode 1.3: Step Repetition & Construct Validation: A two-node ping-pong cycle makes agents repeatedly attempt the same action (dialogue or tool retry) without progress. & Partly supported: $R_{dyad}$ associates with Mode 1.1 and Category 1 in the GLMM; Mode 1.3 associates with negative $\rho_{adj}$ and higher $d_{short}$, while the Mode 1.3 $R_{dyad}$ link is shown by case study. \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\subfloat[H1: sub-team clique siloing (ChatDev, Cat 1)]{\includegraphics[width=0.495\linewidth]{Fig2sub_a.png}}\hfill
+\subfloat[H2: unidirectional delegation (OpenManus, Cat 2)]{\includegraphics[width=0.495\linewidth]{Fig2sub_b.png}}\\[4pt]
+\subfloat[H3: late-stage sink depletion (Magentic-One, Cat 3)]{\includegraphics[width=0.495\linewidth]{Fig2sub_c.png}}\hfill
+\subfloat[H4: dyadic loop lock-in (MetaGPT, Mode 1.3)]{\includegraphics[width=0.495\linewidth]{Fig2sub_d.png}}\\[4pt]
+\includegraphics[width=0.98\linewidth]{Fig2_legend.png}
+\caption{Empirical $G_{AT}$ interaction networks from MAST-Data illustrating hypotheses H1--H4.}
+\label{fig:topologies}
+\end{figure}
+
+\subsection*{Framework-Controlled Mixed-Effects GLMM}
+Pooled correlations across frameworks conflate runtime execution topology with static framework design (for example, ChatDev enforces sequential peer handoffs whereas Magentic-One uses a central orchestrator). Sample sizes also vary widely from $597$ traces (AG2) to $30$ (AppWorld, HyperAgent, OpenManus). For each trace $i$ in framework $j \in \{1, \dots, 7\}$ with binary outcome $Y_{ij} \in \{0, 1\}$, we fit a Binomial Generalized Linear Mixed-Effects Model (GLMM) with a logit link:
+\begin{equation}
+\mathrm{logit}\, P(Y_{ij} = 1 \mid X_{ij}, u_{j}) = \beta_{0} + X_{ij}^{T}\beta + \gamma \log(L_{ij}) + u_{j}
+\label{eq:glmm}
+\end{equation}
+where $X_{ij}$ is the standardized $12$-metric vector ($\mathrm{VIF} < 5.0$), $\log(1 + L_{ij})$ (standardized) controls for log turn volume, and $u_{j} \sim \mathcal{N}(0, \sigma_{u}^{2})$ is the framework-level random intercept providing partial pooling shrinkage for small-sample ($n = 29$--$30$) frameworks. Following \cite{nakagawa2013r2} under our $L_2$-penalized MAP GLMM ($\lambda = 2.0$), we define the total fixed-effect linear predictor variance $\sigma_{f}^{2} = \mathrm{Var}(X_{ij}^{T}\beta + \gamma \log(1 + L_{ij}))$ and empirical random-intercept variance $\sigma_{u}^{2} = \mathrm{Var}(u_{g(i)})$, decomposing latent variance into Marginal $R_{m}^{2}$ (all fixed effects: topology plus log turn volume) and Conditional $R_{c}^{2}$ (fixed effects plus framework random intercept):
+\begin{equation}
+R_{m}^{2} = \frac{\sigma_{f}^{2}}{\sigma_{f}^{2} + \sigma_{u}^{2} + \frac{\pi^{2}}{3}}, \qquad R_{c}^{2} = \frac{\sigma_{f}^{2} + \sigma_{u}^{2}}{\sigma_{f}^{2} + \sigma_{u}^{2} + \frac{\pi^{2}}{3}}
+\label{eq:nakagawa}
+\end{equation}
+Because $\sigma_{f}^{2}$ in Eq.~(\ref{eq:glmm})--(\ref{eq:nakagawa}) combines runtime topology $X_{ij}$ with turn volume $\log(1+L_{ij})$, we further fit nested GLMMs to isolate each fixed block: $R_{m,\mathrm{topo}}^{2}$ (the $12$ topological metrics $X_{ij}$ alone plus $u_{j}$), $R_{m,\mathrm{vol}}^{2}$ ($\log(1 + L_{ij})$ alone plus $u_{j}$), and $R_{m,\mathrm{full}}^{2}$ (both blocks combined), reporting $\Delta R_{m}^{2} = R_{m,\mathrm{full}}^{2} - R_{m,\mathrm{vol}}^{2}$ as the incremental variance explained beyond turn volume alone. Benjamini--Hochberg FDR correction \citep{benjamini1995fdr} is applied both per outcome family ($m = 12$ tests per model, $q_{fam}$) and globally across the $12 \times 18 = 216$ category and mode outcome matrix ($q_{global}$).
+
+\section*{Results}
+
+\subsection*{Dataset Breakdown and Distributional Analysis (RQ1)}
+We executed the MAST-Graph pipeline on the full MAST-Data release (\texttt{mcemri/}\allowbreak\texttt{MAST-Data}, \texttt{MAD\_full\_}\allowbreak\texttt{dataset.json} \citep{cemri2025mast}) using Python~3.11, NetworkX, SciPy, Statsmodels, and Scikit-Learn in $\sim 15$~s on CPU. Of $1,642$ raw rows, $1,638$ carry complete $14$-mode annotations across seven frameworks, with raw failure rates from $47.9\%$ (AG2) to $96.7\%$ (AppWorld and OpenManus) and mean active team sizes from $\sim 2.5$ (AppWorld) to $7$ (ChatDev). Removing $101$ duplicate or empty trajectories ($70$ ChatDev, $30$ Magentic-One, $1$ AppWorld) produces the deduplicated corpus of $N = 1,537$ unique trajectories used for all primary statistical tests, GLMMs, and classifiers. In this deduplicated corpus, $395$ traces ($25.7\%$) succeed and $1,142$ ($74.3\%$) fail; because failed traces can exhibit multiple categories simultaneously, $866$ fall in Category~1, $792$ in Category~2, and $822$ in Category~3.
+
+Because $844$ of the $1,142$ failing traces span two or three categories, omnibus multi-group tests would violate group independence. Instead, RQ1 conducts one two-sided Mann--Whitney U test per failure category against the mutually exclusive failure-free Success group ($n = 395$), alongside an Any-Failure vs.\ Success test, with Benjamini--Hochberg FDR control across $36$ category-vs.-Success tests ($q_{c1}, q_{c2}, q_{c3}$) and $12$ Any-Failure tests ($q_{fail}$). On primary $G_{AT}$, $11$ of $12$ metrics differ significantly from Success in at least one category ($q < 0.05$), and $10$ differ across all three categories (Table~\ref{tab:metrics}); only $C_{out}$ is non-significant in every comparison. Failed runs exhibit sparser, less cohesive graphs (mean $D$ of $0.635$ in Success vs.\ $0.42$--$0.45$ in Failure), more skewed turn-taking (higher $A_{turn}$), stronger sub-group siloing (higher $Q_{mod}$), stronger brokerage bottlenecks (higher $C_{btw}$), and more marginalized nodes (higher $I_{iso}$). Successful runs also converge more strongly on a late-stage verifier sink than Category~3 runs ($V_{sink}^{late}$ of $0.33$ vs.\ $0.29$). Figure~\ref{fig:rq1_dist} shows distributions for four representative metrics.
+
+\begin{figure}[htbp]
+\centering
+\subfloat[Directed density $D$]{\includegraphics[width=0.485\linewidth]{Fig3sub_a.png}}\hfill
+\subfloat[Turn asymmetry $A_{turn}$]{\includegraphics[width=0.485\linewidth]{Fig3sub_b.png}}\\[6pt]
+\subfloat[Greedy modularity $Q_{mod}$]{\includegraphics[width=0.485\linewidth]{Fig3sub_c.png}}\hfill
+\subfloat[Late verifier sink $V_{sink}^{late}$]{\includegraphics[width=0.485\linewidth]{Fig3sub_d.png}}
+\caption{Distributions of four $G_{AT}$ metrics for successful traces and each failure category (RQ1). Violins show full distributions, boxplots show quartiles, and white circles mark group means.}
+\label{fig:rq1_dist}
+\end{figure}
+
+\subsection*{Mixed-Effects GLMM Attribution and Qualitative Traces (RQ2)}
+Figure~\ref{fig:rq2_glmm}(a) displays standardized fixed-effect log-odds coefficients $\beta$ across all $12$ metrics and $14$ failure modes, controlling for $(1 \mid \mathrm{framework})$ and $\log L_{ij}$ (asterisks mark $q_{global} < 0.05$). Across hypotheses:
+\begin{itemize}[noitemsep]
+\item \textbf{H1:} $C_{out}$ shows only a marginal positive trend on Mode~1.2 ($\beta = +0.63$, $q_{global} = 0.053$), whereas betweenness centralization $C_{btw}$ predicts Mode~1.4 ($\beta = +0.58$), subgroup modularity $Q_{mod}$ predicts Modes~1.1 ($\beta = +0.93$) and 2.3 ($\beta = +0.91$), and path length $d_{short}$ predicts Category~1 overall ($\beta = +1.14$).
+\item \textbf{H2:} Turn asymmetry $A_{turn}$ positively predicts Category~2 overall ($\beta = +0.65$) and Modes~2.2, 2.5, and 2.6. In contrast, $\rho_{adj}$ is not significant on Category~2 modes in the GLMM; negative reciprocity instead predicts step repetition (Mode~1.3, $\beta = -0.77$) and termination unawareness (Mode~1.5, $\beta = -0.90$).
+\item \textbf{H3:} Although $V_{sink}^{late}$ is significantly lower in Category~3 in RQ1 ($q_{c3} = 4.0 \times 10^{-7}$), it does not reach $q_{global} < 0.05$ on Modes~3.1--3.3 once framework intercepts and turn volume are controlled (Figure~\ref{fig:rq2_glmm}(a)); instead, $A_{turn}$ ($\beta = +0.75$ on Modes~3.1 and 3.3) and $D$ dominate.
+\item \textbf{H4:} $R_{dyad}$ predicts Mode~1.1 ($\beta = +0.76$) and Category~1 overall ($\beta = +0.62$), whereas Mode~1.3 associates with negative $\rho_{adj}$ and longer paths in the GLMM.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\subfloat[Fixed-effect log-odds $\beta$ (* $q_{global} < 0.05$)]{\includegraphics[width=\linewidth]{Fig4sub_a.png}}\\[6pt]
+\subfloat[Nested Nakagawa variance decomposition ($R_{m,\mathrm{topo}}^{2}, R_{m,\mathrm{vol}}^{2}, R_{m,\mathrm{full}}^{2}, R_{c}^{2}$)]{\includegraphics[width=0.90\linewidth]{Fig4sub_b.png}}
+\caption{Framework-controlled binomial GLMM results for the 12 metrics and 14 failure modes (RQ2).}
+\label{fig:rq2_glmm}
+\end{figure}
+
+In Nakagawa's nested variance decomposition (Figure~\ref{fig:rq2_glmm}(b)), combined fixed effects ($R_{m,\mathrm{full}}^{2}$, topology plus $\log L_{AT}$) explain $37.3\%$ of latent variance in overall failure (vs.\ $R_{c}^{2} = 67.5\%$ with framework effects), $56.7\%$ for Category~1 specification failures ($R_{c}^{2} = 69.5\%$), $24.0\%$ for Category~2 ($R_{c}^{2} = 29.8\%$), $14.8\%$ for Category~3 ($R_{c}^{2} = 46.5\%$), $62.7\%$ for Mode~1.3 ($R_{c}^{2} = 79.9\%$), and $67.7\%$ for Mode~1.5 ($R_{c}^{2} = 76.1\%$). Separating the two fixed-effect blocks clarifies their distinct roles. For overall failure, topology alone ($R_{m,\mathrm{topo}}^{2} = 17.4\%$) and turn volume alone ($R_{m,\mathrm{vol}}^{2} = 17.5\%$) contribute comparably, while combining them yields $R_{m,\mathrm{full}}^{2} = 37.3\%$ ($\Delta R_{m}^{2} = +0.197$ beyond volume) due to mutual suppression when turn count is controlled ($\gamma_{\log L} = +2.083$, $p < 10^{-14}$). Similarly, topology adds $+0.200$ beyond volume on Category~1 ($R_{m,\mathrm{topo}}^{2} = 32.3\%$, $R_{m,\mathrm{vol}}^{2} = 36.7\% \to 56.7\%$) and $+0.123$ on Category~2, where topology alone exceeds volume ($R_{m,\mathrm{topo}}^{2} = 20.6\%$ vs.\ $R_{m,\mathrm{vol}}^{2} = 11.7\% \to 24.0\%$); on Category~3, topology contributes modestly ($R_{m,\mathrm{topo}}^{2} = 10.1\%$, $R_{m,\mathrm{vol}}^{2} = 9.4\% \to 14.8\%$, $\Delta R_{m}^{2} = +0.054$) while framework intercepts dominate ($R_{c}^{2} = 46.5\%$). By contrast, on Modes~1.3 and~1.5, turn volume alone already accounts for $R_{m,\mathrm{vol}}^{2} = 65.0\%$ ($\gamma_{\log L} = +4.16$ and $+3.78$), compared with $R_{m,\mathrm{topo}}^{2} = 33.2\%$ and $40.6\%$ for topology alone ($\Delta R_{m}^{2} = -0.022$ and $+0.028$ on the logit scale), reflecting that step repetition and termination failures directly lengthen trajectories. On the matched $N = 851$ deduplicated subset, nested decomposition yields consistent attribution ($R_{m,\mathrm{topo}}^{2} / R_{m,\mathrm{vol}}^{2} / R_{m,\mathrm{full}}^{2}$ of $19.0\% / 16.4\% / 35.1\%$ for overall failure, $33.3\% / 36.1\% / 54.9\%$ Category~1, $19.0\% / 9.8\% / 20.9\%$ Category~2, and $13.6\% / 8.0\% / 17.7\%$ Category~3).
+
+Two MAST-Data traces illustrate these signatures. In Case~1 (MetaGPT \texttt{trace\_id=28}, ProgramDev-v2, CodeLlama; Mode~1.3), \texttt{SimpleReviewer} and \texttt{Tool\_}\allowbreak\texttt{CodeAnalyzer} enter a ping-pong loop accounting for $388$ of $398$ $G_{AT}$ events ($R_{dyad} = 0.975$ vs.\ deduplicated corpus mean $0.369$, with $5$ of $7$ nodes marginalized). In Case~2 (Magentic-One \texttt{trace\_id=156}, GAIA, GPT-4o; Mode~3.2 with Modes~2.6 and 3.3), late-tertile interactions scatter across \texttt{WebSurfer}, \texttt{Tool\_}\allowbreak\texttt{WebBrowser}, \texttt{Assistant}, and \texttt{MagenticOne}\allowbreak\texttt{Orchestrator}, yielding $V_{sink}^{late} = 0.125$ (vs.\ failure-free mean $0.326$).
+
+\subsection*{Diagnostic Classification, Matched Baselines, and LOFOG (RQ3)}
+All primary 5-fold stratified CV and Leave-One-Framework-Out Generalization (LOFOG) evaluations use the deduplicated $N = 1,537$ corpus, with TF-IDF and SVD fit strictly inside each training fold (including inside each LOFOG training split). Sensitivity checks include \texttt{Stratified}\allowbreak\texttt{GroupKFold} on all $1,638$ rows (grouped by trajectory hash) and the matched $N = 851$ subset. To eliminate classifier-family and feature-budget mismatches when benchmarking structural features, all tree-based tiers use identical balanced Random Forest ensembles ($200$ trees, max depth $10$, fold-internal threshold tuning; ExtraTrees max depth $6$ for LOFOG), and we evaluate both linear Logistic Regression (LR, $C = 1.0$, fixed $0.5$ threshold) and matched Random Forest (RF) baselines across nested volume budgets: (B0) Prior Class Baseline; (B1-2) Agent-Only Volume ($\log(1 + L_A), \log(1 + |V_A|)$); (B1-4 RF) Dual-Graph Volume ($\log(1 + [L_A, |V_A|, L_{AT}, |V_{AT}|])$); (B1-6 RF) Matched Full Volume and Transcript Length ($\log(1 + [L_A, |V_A|, L_{AT}, |V_{AT}|, \text{char\_len}, \text{word\_len}])$, matching the exact six non-topological volume/length features in M3); (B2) Fold-Local TF-IDF N-Grams ($50$ SVD components, evaluated with both LR and matched RF); (M1) $G_A$ Topology-Only ($12$ metrics); (M2) Primary $G_{AT}$ Topology-Only ($24$ features: $12$ $G_{AT}$ metrics plus $12$ full-vs.-early deltas $m_{AT} - m_{early}$); (M3 Graph-Vol) Dual-Graph Volume + Simple Edge Counts + M1 + M2 ($42$ features, excluding raw character/word lengths); (M3) Combined Full Volume/Length + Edges + M1 + M2 ($44$ features); and (M3+Text) M3 + TF-IDF SVD.
+
+Figure~\ref{fig:rq3_bench}(a) compares macro-F1 across matched RF tiers, and Figure~\ref{fig:rq3_bench}(b) shows global Mean Decrease in Impurity (highlighting $\rho_{adj}$, $C_{in}$, $A_{turn}$, and $C_{out}$, with out-of-fold permutation importance confirming unique signal in $V_{sink}^{late}$ and $\rho_{adj}$). Unlike per-instance additive attributions such as SHAP \citep{lundberg2017shap}, MDI summarizes global split contributions across the ensemble. Tables~\ref{tab:classification}, \ref{tab:llm_comparison}, and~\ref{tab:lofog} report full classification results.
+
+\begin{figure}[htbp]
+\centering
+\subfloat[Macro-F1 across matched RF tiers (5-fold CV and LOFOG)]{\includegraphics[width=\linewidth]{Fig5sub_a.png}}\\[6pt]
+\subfloat[Global feature importance (mean decrease in impurity)]{\includegraphics[width=0.90\linewidth]{Fig5sub_b.png}}
+\caption{Diagnostic classification benchmarks on the deduplicated corpus (RQ3).}
+\label{fig:rq3_bench}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Classification Results on the Deduplicated Corpus ($N = 1,537$), Stratified $N = 851$ Subset, and External Reference Context.}
+\label{tab:classification}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.25}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|L{4.9cm}|L{3.0cm}|L{3.0cm}|L{1.9cm}|L{2.1cm}|}
+\hline
+\textbf{Model Tier \& Feature Representation} & \textbf{5-Fold Cat F1 (AUROC)} & \textbf{5-Fold 14-Mode F1 (AUROC)} & \textbf{LOFOG Cat F1} & \textbf{Latency / API Cost} \\
+\hline
+\hline
+\multicolumn{5}{|l|}{\textbf{PANEL A: Deduplicated Unique-Trace Benchmark ($N = 1,537$ Unique Traces) \& Matched Baselines / Ablations}} \\
+\hline
+B0: Prior Class Baseline & 0.458 $\pm$ 0.014 [0.44, 0.47] (0.500) & 0.210 $\pm$ 0.007 [0.20, 0.22] (0.500) & 0.470 $\pm$ 0.056 & $<$0.1 ms / \$0.00 \\ \hline
+B1-2 (LR): Agent-Only Volume ($\log L_A, \log |V_A|$) & 0.526 $\pm$ 0.010 [0.52, 0.53] (0.636) & 0.350 $\pm$ 0.015 [0.34, 0.36] (0.657) & 0.593 $\pm$ 0.124 & 0.2 ms / \$0.00 \\ \hline
+B1-2 (RF): Agent-Only Volume (Matched RF) & 0.719 $\pm$ 0.016 [0.70, 0.73] (0.776) & 0.439 $\pm$ 0.010 [0.43, 0.45] (0.718) & 0.483 $\pm$ 0.200 & 0.2 ms / \$0.00 \\ \hline
+B1-4 (RF): Dual-Graph Vol ($\log L_{A,AT}, \log |V_{A,AT}|$) & 0.749 $\pm$ 0.016 [0.73, 0.76] (0.823) & 0.456 $\pm$ 0.016 [0.44, 0.47] (0.768) & 0.559 $\pm$ 0.146 & 0.3 ms / \$0.00 \\ \hline
+B1-6 (RF): Matched Full Vol + Len (6 Feats) & 0.767 $\pm$ 0.017 [0.75, 0.78] (0.847) & 0.471 $\pm$ 0.019 [0.45, 0.49] (0.802) & 0.531 $\pm$ 0.128 & 0.3 ms / \$0.00 \\ \hline
+B2 (LR): TF-IDF Text N-Grams (Fold-Local) & 0.734 $\pm$ 0.009 [0.73, 0.74] (0.828) & 0.489 $\pm$ 0.003 [0.49, 0.49] (0.805) & 0.572 $\pm$ 0.087 & 1.1 ms / \$0.00 \\ \hline
+B2 (RF): TF-IDF Text N-Grams (Matched RF) & 0.748 $\pm$ 0.005 [0.74, 0.75] (0.839) & 0.453 $\pm$ 0.037 [0.42, 0.48] (0.817) & 0.576 $\pm$ 0.087 & 1.2 ms / \$0.00 \\ \hline
+M1: MAST-Graph Topology-Only ($G_A$, 12 Feats) & 0.716 $\pm$ 0.007 [0.71, 0.72] (0.787) & 0.429 $\pm$ 0.011 [0.42, 0.44] (0.723) & 0.417 $\pm$ 0.273 & 1.2 ms / \$0.00 \\ \hline
+M2: MAST-Graph Topology-Only ($G_{AT}{+}\Delta$, 24 Feats) & 0.755 $\pm$ 0.014 [0.74, 0.77] (0.826) & 0.432 $\pm$ 0.021 [0.41, 0.45] (0.775) & 0.552 $\pm$ 0.097 & 1.5 ms / \$0.00 \\ \hline
+M3 (Graph-Vol): Dual Vol + Edges + $G_{A,AT}$ (42 Feats) & 0.757 $\pm$ 0.016 [0.74, 0.77] (0.829) & 0.443 $\pm$ 0.020 [0.43, 0.46] (0.782) & 0.554 $\pm$ 0.135 & 1.6 ms / \$0.00 \\ \hline
+\textbf{M3: Combined Full Vol/Len + $G_{A,AT}$ (44 Feats)} & \textbf{0.769 $\pm$ 0.011 [0.76, 0.78] (0.850)} & \textbf{0.459 $\pm$ 0.029 [0.44, 0.49] (0.814)} & \textbf{0.542 $\pm$ 0.111} & \textbf{1.7 ms / \$0.00} \\ \hline
+M3 Sensitivity: Grouped CV ($N = 1,638$, by hash) & 0.783 $\pm$ 0.009 [0.78, 0.79] (0.857) & 0.522 $\pm$ 0.017 [0.50, 0.53] (0.824) & N/A & 1.7 ms / \$0.00 \\ \hline
+M3 Ablation: Naive Fan-Out ($\Delta w = 1.0$; $D_w +15.3\%$) & 0.765 $\pm$ 0.011 (0.851) & 0.451 $\pm$ 0.018 (0.814) & N/A & 1.7 ms / \$0.00 \\ \hline
+M3+Text: Combined Graph + Text (Fold-Local) & 0.782 $\pm$ 0.011 [0.77, 0.79] (0.863) & 0.475 $\pm$ 0.027 [0.45, 0.50] (0.838) & 0.568 $\pm$ 0.086 & 2.4 ms / \$0.00 \\ \hline
+\multicolumn{5}{|l|}{\textit{Framework-Identity Feature Control ($N = 1,537$ 5-Fold CV, Same RF Protocol)}} \\ \hline
+FW Only: Framework One-Hot (RF) & 0.686 $\pm$ 0.007 [0.68, 0.69] (0.732) & 0.421 $\pm$ 0.013 [0.41, 0.43] (0.714) & N/A & 0.4 ms / \$0.00 \\ \hline
+FW + B1-2: Framework + Agent Vol (RF) & 0.742 $\pm$ 0.015 [0.73, 0.75] (0.806) & 0.453 $\pm$ 0.012 [0.44, 0.46] (0.737) & N/A & 0.5 ms / \$0.00 \\ \hline
+FW + B1-6: Framework + Full Vol/Len (RF) & 0.767 $\pm$ 0.014 [0.75, 0.77] (0.849) & 0.472 $\pm$ 0.024 [0.45, 0.49] (0.807) & N/A & 0.5 ms / \$0.00 \\ \hline
+FW + M2: Framework + $G_{AT}$ Topology (RF) & 0.752 $\pm$ 0.014 [0.74, 0.76] (0.828) & 0.437 $\pm$ 0.016 [0.43, 0.45] (0.774) & N/A & 1.6 ms / \$0.00 \\ \hline
+FW + M3: Framework + Vol/Len + $G_{A,AT}$ (RF) & 0.769 $\pm$ 0.010 [0.76, 0.78] (0.851) & 0.459 $\pm$ 0.030 [0.44, 0.48] (0.810) & N/A & 1.8 ms / \$0.00 \\ \hline
+\hline
+\multicolumn{5}{|l|}{\textbf{PANEL B: Deduplicated Subset ($N = 851$)}} \\
+\hline
+B0: Prior Baseline ($N = 851$) & 0.470 $\pm$ 0.029 [0.44, 0.49] (0.500) & 0.216 $\pm$ 0.021 [0.20, 0.24] (0.500) & N/A & $<$0.1 ms / \$0.00 \\ \hline
+B1-2 (RF): Agent-Only Volume ($N = 851$) & 0.719 $\pm$ 0.022 [0.70, 0.74] (0.763) & 0.411 $\pm$ 0.012 [0.40, 0.42] (0.682) & N/A & 0.2 ms / \$0.00 \\ \hline
+B1-6 (RF): Matched Full Vol + Len ($N = 851$) & 0.746 $\pm$ 0.020 [0.73, 0.76] (0.839) & 0.439 $\pm$ 0.025 [0.42, 0.46] (0.788) & N/A & 0.3 ms / \$0.00 \\ \hline
+B2 (LR): TF-IDF Text N-Grams ($N = 851$) & 0.730 $\pm$ 0.023 [0.71, 0.75] (0.820) & 0.484 $\pm$ 0.020 [0.47, 0.50] (0.778) & N/A & 1.0 ms / \$0.00 \\ \hline
+B2 (RF): TF-IDF Text N-Grams ($N = 851$) & 0.732 $\pm$ 0.025 [0.71, 0.75] (0.822) & 0.425 $\pm$ 0.041 [0.39, 0.46] (0.794) & N/A & 1.1 ms / \$0.00 \\ \hline
+M1: $G_A$ Topology-Only ($N = 851$) & 0.716 $\pm$ 0.007 [0.71, 0.72] (0.780) & 0.400 $\pm$ 0.023 [0.38, 0.42] (0.682) & N/A & 1.1 ms / \$0.00 \\ \hline
+M2: $G_{AT}$ Primary Topology ($N = 851$) & 0.742 $\pm$ 0.028 [0.72, 0.76] (0.808) & 0.410 $\pm$ 0.026 [0.39, 0.43] (0.755) & N/A & 1.4 ms / \$0.00 \\ \hline
+M3: Combined Vol/Len + $G_{A,AT}$ ($N = 851$) & 0.751 $\pm$ 0.016 [0.74, 0.76] (0.836) & 0.449 $\pm$ 0.031 [0.43, 0.48] (0.787) & N/A & 1.6 ms / \$0.00 \\ \hline
+M3+Text: Combined Graph + Text ($N = 851$) & 0.762 $\pm$ 0.022 [0.74, 0.78] (0.847) & 0.431 $\pm$ 0.033 [0.40, 0.46] (0.813) & N/A & 2.2 ms / \$0.00 \\ \hline
+\hline
+\multicolumn{5}{|l|}{\textbf{PANEL C: Published Zero-Shot Reference Baselines ($N = 851$ MAST-clean; Non-Equivalent Regime) \citep{liu2026mascope}}} \\
+\hline
+Ref: Vanilla LLM-as-a-Judge (gpt-mini, Text) \citep{liu2026mascope} & N/A & 0.173 (14-mode) & N/A & Paid LLM API (1 call/trace)$^{*}$ \\ \hline
+Ref: MAScope TC-Judge (Topology Prompt, Text) \citep{liu2026mascope} & N/A & 0.350 (0.346 pred.) & N/A & Paid LLM API (TSE + 1 call)$^{*}$ \\
+\hline
+\end{tabular}%
+}
+\par\vspace{3pt}\noindent\footnotesize $^{*}$MAST-Graph latencies reflect local CPU wall-clock inference; external zero-shot LLM-judge entries summarize the paid-API regime reported by \cite{liu2026mascope} and were not re-executed locally.\normalsize
+\end{table}
+
+Evaluating volume and text baselines under the same Random Forest protocol clarifies where topological signal adds value. Under matched RF, $G_{AT}$ topology alone (M2: $0.755$ Cat~F1, $\mathrm{AUROC} = 0.826$) outperforms agent-only volume B1-2 (RF) ($0.719$; paired bootstrap $+0.036$, $p = 0.001$) and linear TF-IDF B2 (LR) ($0.734$; $+0.021$, $p = 0.008$), while matching dual-graph volume B1-4 (RF) ($0.749$; $+0.006$, $p = 0.116$) and matched-RF TF-IDF B2 (RF) ($0.748$; $+0.006$, $p = 0.454$). Adding dual-graph volume and edge counts without raw text length (\texttt{M3 Graph-Vol}: $0.757$) yields a small but significant gain over B1-4 (RF) ($+0.008$, $95\%$ CI $[0.001, 0.015]$, $p = 0.022$). Full M3 ($0.769$, $\mathrm{AUROC} = 0.850$) outperforms B1-4 (RF) ($+0.020$, $p = 0.001$) and B2 (RF) ($+0.021$, $95\%$ CI $[0.006, 0.036]$, $p = 0.008$), but is statistically indistinguishable from B1-6 (RF) trained on the exact same six volume and transcript-length features alone ($0.767$; $+0.002$, $95\%$ CI $[-0.005, 0.010]$, $p = 0.520$). On the $14$ fine-grained modes, text baselines (B2 LR: $0.489$) and full volume/length (B1-6 RF: $0.471$) both outperform M3 ($0.459$). Grouped CV on all $1,638$ rows inflates scores (M3: $0.783$ Cat~F1, $0.522$ 14-mode F1), confirming that deduplication removes duplicate-sample inflation, and adding text (\texttt{M3+Text}) raises Cat~F1 to $0.782$ ($p = 0.010$).
+
+On the stratified $851$-trace subset (Table~\ref{tab:classification}, Panel~B and Table~\ref{tab:llm_comparison}), M3 obtains $0.751$ Cat~F1 and $0.449$ 14-mode F1 without text (similar to B1-6 RF at $0.746$ / $0.439$), alongside published zero-shot TC-Judge ($0.350$) on \texttt{MAST-clean}. Because supervised CV and zero-shot prompting operate under different training regimes and \texttt{MAST-clean}'s exact trace IDs are unpublished, these numbers provide reference context only; notably, supervised TF-IDF B2 (LR: $0.484$) exceeds both TC-Judge and M3 on 14-mode F1.
+
+\begin{table}[htbp]
+\centering
+\caption{Published Zero-Shot LLM-Judge Reference Context Alongside Supervised Baselines ($N = 851$).}
+\label{tab:llm_comparison}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.25}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|L{3.8cm}|L{3.8cm}|L{2.2cm}|L{2.5cm}|L{2.4cm}|}
+\hline
+\textbf{Diagnostic Pipeline} & \textbf{Training Regime \& Text Access} & \textbf{Cat F1 (AUROC)} & \textbf{14-Mode F1 (AUROC)} & \textbf{Compute / API Cost} \\
+\hline
+Vanilla LLM Judge (gpt-mini) \citep{liu2026mascope} & Zero-Shot LLM Prompt (Reads Text) & N/A & 0.173 & Paid LLM API (1 call/trace)$^{*}$ \\ \hline
+MAScope TC-Judge (Pred. Topo) \citep{liu2026mascope} & Zero-Shot LLM + 4 Buckets (Reads Text) & N/A & 0.346 & Paid LLM API (TSE + 1 call)$^{*}$ \\ \hline
+MAScope TC-Judge (GT Topo) \citep{liu2026mascope} & Zero-Shot LLM + 4 Buckets (Reads Text) & N/A & 0.350 & Paid LLM API (GT + 1 call)$^{*}$ \\ \hline
+MAST-Graph B1-6 (Vol+Len, RF) & 5-Fold Supervised CV (Counts+Len) & 0.746 (0.839) & 0.439 (0.788) & 0.3 ms CPU / \$0.00 \\ \hline
+MAST-Graph M1 ($G_A$ Only) & 5-Fold Supervised CV (Zero Text) & 0.716 (0.780) & 0.400 (0.682) & 1.1 ms CPU / \$0.00 \\ \hline
+MAST-Graph M2 ($G_{AT}$ Topology) & 5-Fold Supervised CV (Zero Text) & 0.742 (0.808) & 0.410 (0.755) & 1.4 ms CPU / \$0.00 \\ \hline
+MAST-Graph M3 (Vol/Len + $G_{A,AT}$) & 5-Fold Supervised CV (Zero Text) & 0.751 (0.836) & 0.449 (0.787) & 1.6 ms CPU / \$0.00 \\ \hline
+MAST-Graph B2 (TF-IDF, LR / RF) & 5-Fold Supervised CV (Text-Only) & 0.730 / 0.732 & 0.484 / 0.425 & 1.0--1.1 ms CPU / \$0.00 \\
+\hline
+\end{tabular}%
+}
+\par\vspace{3pt}\noindent\footnotesize\textit{Note:} Because MAScope's exact 851 MAST-clean trace IDs are not publicly released, MAST-Graph evaluates on an exact $N = 851$ stratified deduplicated split (\texttt{is\_unique\_}\allowbreak\texttt{nonempty == 1}); supervised CV and zero-shot LLM prompting differ in training regime. $^{*}$External LLM-judge compute/API entries summarize the paid-API regime reported by \cite{liu2026mascope} (not re-executed locally), whereas MAST-Graph rows report measured local CPU inference.\normalsize
+\end{table}
+
+\paragraph{Framework-Identity Feature Control.} Because M3 trails volume and text baselines on zero-shot LOFOG transfer ($0.542$ vs.\ $0.559$ B1-4 RF, $0.576$ B2 RF, and $0.593$ B1-2 LR), we tested whether topology merely identifies the generating framework by supplying one-hot framework identity as explicit input features under the same Random Forest protocol (Table~\ref{tab:classification}, Panel~A). Framework identity alone reaches $0.686$ Cat~F1, adding agent volume (\texttt{FW + B1-2 RF}) reaches $0.742$, and adding all six volume/length features (\texttt{FW + B1-6 RF}) reaches $0.767$ Cat~F1 ($0.472$ 14-mode F1). Adding full M3 features (\texttt{FW + M3}) reaches $0.769$ Cat~F1, improving over framework identity alone ($+0.083$, $p = 0.001$), over \texttt{FW + M2} ($0.752$, vs.\ $0.686$ FW-only), and over \texttt{FW + B1-2} ($+0.027$, $95\%$ CI $[0.015, 0.041]$, $p = 0.001$), while offering no significant gain over \texttt{FW + B1-6} ($+0.002$, $95\%$ CI $[-0.006, 0.010]$, $p = 0.528$). On 14-mode F1, \texttt{FW + M3} ($0.459$) likewise does not improve over \texttt{FW + B1-2} ($0.453$, $p = 0.674$) or \texttt{FW + B1-6} ($0.472$; $-0.011$, $p = 0.414$). Thus, $G_{AT}$ topology alone carries substantial within-framework macro-category signal beyond framework identity, whereas the incremental lift of M3 over all six volume and length features is negligible once volume and length are included.
+
+\paragraph{Cross-Framework Transfer and Few-Shot Calibration.} Under LOFOG (Table~\ref{tab:classification}, Panel~A and Table~\ref{tab:lofog}), M3 averages $0.542$ Cat~F1 ($0.36$ on MetaGPT to $0.66$ on HyperAgent), above B0 ($0.470$) and B1-2 RF ($0.483$), comparable to B1-6 RF ($0.531$), and below B1-4 RF ($0.559$), fold-local TF-IDF B2 ($0.572$ LR / $0.576$ RF), and B1-2 LR ($0.593$), while M1 ($0.417$) falls below B0. Together with the marginal vs.\ conditional $R^2$ gap, this confirms that part of the topological signal is framework-specific and zero-shot cross-framework transfer is limited. Moreover, estimates on the three $n = 29$--$30$ frameworks carry wide uncertainty (Wilson failure-rate CIs $16$--$22$ pp wide; bootstrap Cat~F1 CIs $\sim 0.3$ wide). Zero-shot 14-mode prediction collapses on AG2 ($8/14$ modes \texttt{PredPos = 0}, F1 $0.051$) and MetaGPT ($9/13$ modes \texttt{PredPos = 0}, F1 $0.073$). With $k = 20$ target traces, threshold recalibration (\texttt{ThCal}) lifts MetaGPT 14-mode F1 from $0.07$ to $0.44$, whereas few-shot retraining on AG2 reaches $0.56$ Cat~F1 ($0.22$ 14-mode F1) because AG2 traces average only $\sim 2.7$ agents and $5$ turns.
+
+\begin{table}[htbp]
+\centering
+\caption{Leave-One-Framework-Out Errors and Few-Shot Calibration (M3, Deduplicated $N = 1,537$).}
+\label{tab:lofog}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.25}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|L{2.4cm}|L{4.7cm}|L{2.1cm}|L{2.7cm}|L{2.7cm}|}
+\hline
+\textbf{Held-Out Framework} & \textbf{Zero-Shot 14-Mode Error Breakdown (\texttt{PredPos = 0} Collapse)} & \textbf{Zero-Shot Cat / Mode} & \textbf{$k = 10$ Shot (ThCal / Retrain)} & \textbf{$k = 20$ Shot (ThCal / Retrain)} \\
+\hline
+AG2 ($n = 597$) & 8/14 modes \texttt{PredPos=0} (2.6: 0/191, 2.2: 0/52, 2.5: 0/45); active: 1.3 (0.22), 3.2 (0.22), 1.5 (0.14) & 0.388 / 0.051 & Cat: 0.50 / 0.54 \newline Mode: 0.18 / 0.19 & Cat: 0.50 / 0.56 \newline Mode: 0.17 / 0.22 \\ \hline
+MetaGPT ($n = 430$) & 9/13 modes \texttt{PredPos=0} (2.5: 0/182, 1.1: 0/153, 3.1: 0/100); active: 1.3 (0.37), 3.3 (0.32), 2.6 (0.14) & 0.360 / 0.073 & Cat: 0.61 / 0.59 \newline Mode: 0.40 / 0.40 & Cat: 0.62 / 0.59 \newline Mode: 0.44 / 0.40 \\ \hline
+ChatDev ($n = 256$) & Phase-segmented waterfall under-predicts cross-phase failure modes & 0.552 / 0.142 & Cat: 0.56 / 0.57 \newline Mode: 0.31 / 0.36 & Cat: 0.58 / 0.61 \newline Mode: 0.34 / 0.38 \\ \hline
+Magentic-One ($n = 165$) & Orchestrator hub topology transfers across multi-spoke architectures & 0.585 / 0.278 & Cat: 0.71 / 0.70 \newline Mode: 0.42 / 0.42 & Cat: 0.73 / 0.72 \newline Mode: 0.42 / 0.44 \\
+\hline
+\end{tabular}%
+}
+\end{table}
+
+\subsection*{Early Prediction, Temporal Phases, and Failure Cascades}
+Prefix graphs $G_{AT}^{(p)}$ were built from the first $p \in \{0.25, 0.33, 0.50, 0.75, 1.00\}$ of each trace's events without later-turn information (Table~\ref{tab:prefix_cascade} and Figure~\ref{fig:prefix_cascade}(a)). Note that Panel~A of Table~\ref{tab:prefix_cascade} evaluates the prefix B1-4 baseline under the same Random Forest protocol using all four dual-graph prefix volume features $(\log L_A, \log |V_A|, \log L_{AT}, \log |V_{AT}|)$ (reaching $0.749$ at $p = 1.00$, vs.\ $0.673$ under LR), and M3 substitutes prefix token sum for full-trace character/word length ($0.760$ vs.\ $0.769$ at $p = 1.00$; a 5-feature RF adding prefix token sum reaches $0.709$ at $25\%$, $0.745$ at $50\%$, and $0.757$ at $100\%$). At $25\%$ of events, M3 already reaches $0.729$ Cat~F1 ($+0.013$ Cat~F1 and $+0.019$ AUROC over matched-RF B1-4); at $50\%$, it reaches $0.750$ Cat~F1 ($98.6\%$ of the complete-sequence score $G_{AT}^{(1.00)}$, $+0.014$ over B1-4 RF).
+
+Across disjoint temporal tertiles ($1,142$ failing vs.\ $395$ successful traces), structural divergence already appears in $G_{early}$ (higher $Q_{mod}$ and $I_{iso}$ in failing runs), shifts to central brokerage ($C_{btw}$) and dyadic lock-in ($R_{dyad}$) in $G_{mid}$, and ends in $G_{late}$ with successful runs forming longer verified chains onto late verifier sinks (higher $d_{short}$ and $V_{sink}^{late}$) while failing runs stay siloed (higher $Q_{mod}$); all differences remain significant after FDR correction ($q \le 0.006$).
+
+Among the $1,142$ failing traces, $26.1\%$ fail in one MAST category, $30.6\%$ in two, and $43.3\%$ in all three (Table~\ref{tab:prefix_cascade}, Panel~B and Figure~\ref{fig:prefix_cascade}(b)). Nested GLMM decomposition over failing traces shows that topology alone explains $R_{m,\mathrm{topo}}^{2} = 0.213$ of multi-category ($\ge 2$-category) cascade variance versus $R_{m,\mathrm{vol}}^{2} = 0.085$ for turn volume alone ($R_{m,\mathrm{full}}^{2} = 0.236$, $R_{c}^{2} = 0.277$), driven by $R_{dyad}$ ($\beta = +0.649$, $q = 0.021$); conversely, for three-category cascades, turn volume ($\log L_{AT}$, $\beta = +0.601$, $p < 0.001$; $R_{m,\mathrm{vol}}^{2} = 0.175$ vs.\ $R_{m,\mathrm{topo}}^{2} = 0.164$, $R_{m,\mathrm{full}}^{2} = 0.193$) is the main driver. In 5-fold CV under matched Random Forests, M3 achieves higher ranking discrimination (AUROC $0.706$ and $0.717$) than agent-only volume B1-2 (RF) ($0.591$ and $0.584$), while matching six-feature volume+length B1-6 (RF) ($0.810$ F1 / $0.711$ AUROC and $0.630$ F1 / $0.716$ AUROC).
+
+\begin{table}[htbp]
+\centering
+\caption{Early Failure Prediction from Trace Prefixes and Multi-Category Cascades (Deduplicated $N = 1,537$ / $1,142$).}
+\label{tab:prefix_cascade}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.25}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|L{3.0cm}|L{2.7cm}|L{2.3cm}|L{1.8cm}|L{2.6cm}|L{2.0cm}|}
+\hline
+\multicolumn{6}{|c|}{\textbf{PANEL A: Prediction from Trace Prefixes (5-Fold Stratified CV on Deduplicated $N = 1,537$ Traces)}} \\
+\hline
+\textbf{Observed Prefix Fraction} & \textbf{M3 Cat F1} & \textbf{M3 Cat AUROC} & \textbf{M3 14-Mode F1} & \textbf{B1-4 Dual-Graph Vol (Matched RF)}$^{*}$ & \textbf{$\Delta$ Cat F1 vs.\ B1-4 RF} \\
+\hline
+25\% of turns ($G_{AT}^{(0.25)}$) & 0.729 $\pm$ 0.015 & 0.812 $\pm$ 0.015 & 0.437 & 0.716 (0.793) & $+0.013$ \\ \hline
+33\% of turns ($G_{AT}^{(0.33)}$) & 0.731 $\pm$ 0.012 & 0.821 $\pm$ 0.014 & 0.440 & 0.721 (0.793) & $+0.010$ \\ \hline
+50\% of turns ($G_{AT}^{(0.50)}$) & 0.750 $\pm$ 0.018 & 0.833 $\pm$ 0.013 & 0.441 & 0.736 (0.813) & $+0.014$ \\ \hline
+75\% of turns ($G_{AT}^{(0.75)}$) & 0.751 $\pm$ 0.008 & 0.838 $\pm$ 0.010 & 0.441 & 0.748 (0.822) & $+0.003$ \\ \hline
+100\% prefix ($G_{AT}^{(1.00)}$) & 0.760 $\pm$ 0.016 & 0.845 $\pm$ 0.014 & 0.456 & 0.749 (0.823) & $+0.011$ \\ \hline
+\hline
+\multicolumn{6}{|c|}{\textbf{PANEL B: Multi-Category Cascades Among Deduplicated Failing Traces ($N = 1,142$: 298 Single vs.\ 844 Multi-Cat)}} \\
+\hline
+\textbf{Cascade Target ($N = 1,142$)} & \textbf{GLMM $R_{m,\mathrm{topo}}^{2} / R_{m,\mathrm{vol}}^{2} / R_{m,\mathrm{full}}^{2}$ ($R_{c}^{2}$)} & \textbf{Primary Driver (FDR $q$)} & \textbf{M3 CV F1 (AUROC)} & \textbf{B1-2 (RF) / B1-6 (RF) CV F1 (AUROC)} & \textbf{$\Delta$ AUROC vs.\ B1-2 / B1-6 RF} \\
+\hline
+Multi-Cat ($\ge 2$ cats, $n = 844$) & 0.213 / 0.085 / \newline 0.236 (0.277) & $R_{dyad}$ ($\beta = +0.649$, $q = 0.021$) & 0.817 (0.706) & 0.837 (0.591) / \newline 0.810 (0.711) & $+0.115$ / \newline $-0.005$ \\ \hline
+Three-Cat ($3$ cats, $n = 494$) & 0.164 / 0.175 / \newline 0.193 (0.273) & $\log L_{AT}$ ($\beta = +0.601$, $p < 0.001$; $I_{iso}$ ns) & 0.622 (0.717) & 0.569 (0.584) / \newline 0.630 (0.716) & $+0.133$ / \newline $+0.001$ \\
+\hline
+\end{tabular}%
+}
+\par\vspace{3pt}\noindent\footnotesize $^{*}$Panel~A reports B1-4 using the same Random Forest protocol as M3 (under LR, B1-4 reaches $0.582$ at $25\%$, $0.672$ at $50\%$, and $0.673$ at $100\%$; adding prefix token sum to B1-4 RF gives $0.709$, $0.745$, and $0.757$ at $25\%$, $50\%$, and $100\%$). In Panel~B, B1-2 (LR) yields $0.501$ ($0.489$) and $0.474$ ($0.550$).\normalsize
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\subfloat[Prediction from trace prefixes (25\%--100\% of turns)]{\includegraphics[width=0.90\linewidth]{Fig6sub_a.png}}\\[6pt]
+\subfloat[Multi-category cascades among failing traces]{\includegraphics[width=0.90\linewidth]{Fig6sub_b.png}}
+\caption{Early failure prediction and multi-category failure cascades on the deduplicated corpus.}
+\label{fig:prefix_cascade}
+\end{figure}
+
+\subsection*{Learned Graph and Neural Text Baselines}
+We also compared M2 and M3 against learned graph and non-linear text encoders under identical deduplicated splits (Table~\ref{tab:ext_baselines}): G1 (normalized Laplacian eigenvalues + 2-cycle/3-cycle/transitive-triad motifs on $G_{AT}$), G2 (2-layer PyTorch residual Graph Isomorphism Network on weighted $G_{AT}$, which includes node-level $\log|V|$ and $\log L_{AT}$), and B3 (2-layer PyTorch MLP on $128$-D fold-local word 1--2 gram and char 3--5 gram SVD embeddings). Without volume or text length, M2 ($0.755$ Cat~F1, $0.826$ AUROC) performs comparably to G1 ($0.752$) and G2 ($0.756$) and exceeds B3 ($0.748$) on macro-category triage, while M3 ($0.769$, $\mathrm{AUROC} = 0.850$) achieves the highest single-tier macro-category score and B3 leads on 14-mode F1 ($0.510$ vs.\ $0.459$); combining M3 with multi-scale text reaches $0.790$ Cat~F1. Note that M3's macro-category margin over G1/G2 stems largely from its six volume and transcript-length features (B1-6 RF reaches $0.767$).
+
+\begin{table}[htbp]
+\centering
+\caption{Comparison Against Learned Graph Encoders and Multi-Scale Neural Text (Deduplicated $N = 1,537$).}
+\label{tab:ext_baselines}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.25}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|L{4.2cm}|L{2.2cm}|L{2.2cm}|L{2.1cm}|L{2.0cm}|L{2.0cm}|}
+\hline
+\textbf{Model / Representation} & \textbf{Text / LLM?} & \textbf{5-Fold Cat F1} & \textbf{5-Fold Cat AUROC} & \textbf{14-Mode F1} & \textbf{LOFOG Cat F1} \\
+\hline
+G1: Spectral Laplacian + Motifs ($G_{AT}$) & Zero text & 0.752 $\pm$ 0.012 & 0.821 & 0.438 & 0.540 \\ \hline
+G2: 2-Layer PyTorch GIN ($G_{AT}$) & Zero text & 0.756 $\pm$ 0.015 & 0.810 & 0.453 & 0.533 \\ \hline
+B3: Multi-Scale Word+Char Neural MLP & Full text & 0.748 $\pm$ 0.010 & 0.832 & 0.510 & 0.524 \\ \hline
+\textbf{M3: MAST-Graph (Vol/Len + $G_{A,AT}$)} & \textbf{Zero text} & \textbf{0.769 $\pm$ 0.011} & \textbf{0.850} & \textbf{0.459} & \textbf{0.542} \\ \hline
+M3 + Multi-Scale Text (Fold-Local SVD) & Graph + Text & 0.790 $\pm$ 0.009 & 0.864 & 0.470 & N/A \\ \hline
+\end{tabular}%
+}
+\end{table}
+
+\section*{Discussion}
+
+\subsection*{Limitations}
+This study has seven methodological limitations:
+\begin{enumerate}[noitemsep]
+\item \textit{Upstream LLM-Judge Annotations:} Because the $1,638$ full-corpus labels in \texttt{MAD\_full\_}\allowbreak\texttt{dataset.json} were produced by \cite{cemri2025mast}'s automated LLM-as-a-Judge pipeline rather than full-corpus human annotation, our statistical and supervised evaluations on $N = 1,537$ traces model LLM-judge-assigned labels and inherit any annotation noise or transcript-length sensitivity of that judge.
+\item \textit{Construct Validation vs.\ Causal Attribution:} Associations between $R_{dyad}$ and Mode~1.3 or between $V_{sink}^{late}$ and Modes~3.1--3.3 serve as construct validation of the invariants rather than causal discoveries; all reported associations are observational.
+\item \textit{Cross-Regime Comparability:} Tabular 5-fold supervised CV over graph features and published zero-shot LLM-judge scores reflect distinct training regimes and sample splits (\texttt{MAST-clean} IDs vs.\ our stratified $N = 851$ split).
+\item \textit{Data Imbalance and Shrinkage:} Empirical Bayes shrinkage mitigates sample-size disparities ($597$ vs.\ $29$--$30$ traces), but $n = 29$--$30$ frameworks retain wide uncertainty intervals (Wilson failure-rate CIs $16.1$--$22.2$~pp; LOFOG Cat~F1 CIs $0.279$--$0.335$).
+\item \textit{Semantic Blindness and Dyadic Degeneracy:} Purely structural graphs cannot detect factual hallucinations in balanced dialogues, and minimal 2-node traces (e.g., AG2) limit structural expressivity.
+\item \textit{Degeneracy in Small Graphs:} Freeman degree centralization is undefined at $|V| = 2$ and requires indicator-guarded handling.
+\item \textit{Limited Cross-Framework Transfer:} Zero-shot LOFOG performance ($0.542$ Cat~F1) trails matched dual-graph volume ($0.559$ B1-4 RF), TF-IDF text ($0.572$--$0.576$), and linear agent volume ($0.593$ B1-2 LR), so transferring MAST-Graph to unseen frameworks requires few-shot threshold calibration or retraining (Table~\ref{tab:lofog}).
+\end{enumerate}
+
+\subsection*{Reproducibility, Data Availability, and Ethics}
+Code to extract traces, compute NetworkX metrics, fit mixed-effects GLMMs, and reproduce trained classifiers is publicly available on GitHub (\url{https://github.com/Abdur-Rafay-AR/mast-graph}) and archived permanently on Zenodo (\url{https://doi.org/10.5281/zenodo.25448593}; concept DOI \url{https://doi.org/10.5281/zenodo.25448592}) under the MIT License \citep{rafay2026mastgraph}. The Zenodo archive includes all analysis and figure-generation scripts, unit tests, derived feature matrices (\texttt{mast\_graph\_}\allowbreak\texttt{features.csv}), and statistical/benchmark output JSONs. All primary traces and annotations come from the public MAST-Data repository on Hugging Face (\texttt{mcemri/}\allowbreak\texttt{MAST-Data}, CC-BY-4.0 license \citep{cemri2025mast}), comprising \texttt{MAD\_full\_}\allowbreak\texttt{dataset.json}; qualitative case studies (\texttt{trace\_id=28} in MetaGPT and \texttt{trace\_id=156} in Magentic-One) are indexed directly by their per-framework \texttt{trace\_id} field. This study conducts secondary computational analysis of publicly released execution logs; no new human-subject data collection or human annotation was performed.
+
+\section*{Conclusions}
+MAST-Graph models multi-agent execution traces as dual Agent+Tool ($G_{AT}$) and Agent-Only ($G_A$) multigraphs with temporal tertiles and $12$ size-normalized metrics. Across distributional tests and framework-controlled GLMMs on $1,537$ deduplicated traces, $11$ of $12$ metrics separate failing from successful runs under FDR control, and nested variance decomposition shows that runtime topology alone accounts for $R_{m,\mathrm{topo}}^2 = 17.4\%$ of latent log-odds variance in overall failure ($32.3\%$ Category~1; $20.6\%$ Category~2 vs.\ $11.7\%$ for turn volume) and adds $+19.7$ percentage points overall ($+20.0$ Category~1, $+12.3$ Category~2) beyond turn volume ($R_{m,\mathrm{full}}^2 = 37.3\%$ overall, $56.7\%$ Category~1), while turn volume dominates repetition and termination modes ($R_{m,\mathrm{vol}}^2 = 65.0\%$). Under a matched Random Forest protocol, $G_{AT}$ topology alone (M2: $0.755$ Cat~F1, $0.826$ AUROC) outperforms agent-only volume ($0.719$) and matches dual-graph volume ($0.749$), spectral/motif descriptors ($0.752$), a 2-layer GIN ($0.756$), and text baselines ($0.734$--$0.748$). Combined volume and $G_{AT}$ topology (M3: $0.769$ Cat~F1, $0.850$ AUROC in $<2$~ms on CPU) achieves $0.729$ Cat~F1 from the first $25\%$ of trace events (vs.\ $0.716$ for matched-RF prefix volume) and improves cascade AUROC over agent-only volume ($+0.115$ to $+0.133$), while matching a Random Forest over the same six volume and transcript-length features ($0.767$, $p = 0.520$). At the same time, text classifiers ($0.489$--$0.510$) and six-feature volume/length ($0.471$) outperform M3 ($0.459$) on the $14$ fine-grained modes, and zero-shot cross-framework transfer requires few-shot calibration. Interaction-graph topology thus serves best as a fast, zero-token structural signal for macro-category screening, Category~2 misalignment attribution, and early-prefix monitoring complementing volume and semantic cues.
+
+\section*{Declarations}
+
+\subsection*{Funding}
+This work was funded by the Deanship of Graduate Studies and Scientific Research at Najran University under the Consortium Funding Program (grant code NU/CPI/SERC/15/2985-2).
+
+\subsection*{Conflicts of Interest}
+The authors declare no competing interests.
+
+\bibliography{references}
+
+\end{document}

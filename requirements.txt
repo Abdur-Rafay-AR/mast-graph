@@ -1,0 +1,22 @@
+# Core scientific & machine learning dependencies
+# Verified on Python 3.11 (numpy 2.4.6, pandas 3.1.2, scipy 1.17.1,
+# scikit-learn 1.9.1, networkx 3.6.1, matplotlib 3.11.2, torch 2.15.0+cpu, pyarrow 26.0.1).
+numpy>=1.26.0
+pandas>=2.1.0
+scipy>=1.11.0
+scikit-learn>=1.4.0
+networkx>=3.2.0
+matplotlib>=3.8.0
+
+# Deep learning & Parquet support for novelty extensions and external validation
+# (scripts/run_novelty_extensions.py, scripts/run_tier2_external_validation.py)
+torch>=2.0.0
+pyarrow>=14.0.0
+
+# Optional dependencies for live Section VI guardrail benchmark evaluation
+requests>=2.31.0
+# ag2>=0.7.0  # Required only with `--engine ag2` (REST `--engine rest` uses requests)
+
+# Optional dependencies for manuscript DOCX compilation and verification
+python-docx>=1.1.0
+pypdf>=4.0.0

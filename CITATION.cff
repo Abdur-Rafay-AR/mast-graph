@@ -1,0 +1,42 @@
+cff-version: 1.2.0
+message: "If you use MAST-Graph in your research, please cite this repository and the accompanying paper."
+title: "MAST-Graph: Graph-Structural Analysis of Multi-Agent LLM Failure Modes"
+type: software
+license: MIT
+repository-code: "https://github.com/Abdur-Rafay-AR/mast-graph"
+authors:
+  - given-names: Abdur
+    family-names: Rafay
+    affiliation: "Department of Computer Science, Bahria University, Islamabad, Pakistan"
+    orcid: "https://orcid.org/0009-0003-2457-2062"
+  - given-names: Nabia
+    family-names: Khalid
+    affiliation: "Department of Computer Science, Bahria University, Islamabad, Pakistan"
+    orcid: "https://orcid.org/0009-0007-0684-7981"
+  - given-names: Arif Ur
+    family-names: Rahman
+    affiliation: "Department of Computer Science, Bahria University, Islamabad, Pakistan"
+    orcid: "https://orcid.org/0000-0001-8239-2033"
+  - given-names: Harun
+    family-names: Elkiran
+    affiliation: "Department of Cyber Security Engineering, Yıldız Technical University; Istanbul Medipol University, Istanbul, Türkiye"
+    orcid: "https://orcid.org/0000-0002-5834-6210"
+  - given-names: Jawad
+    family-names: Rasheed
+    email: "jawad.rasheed@yildiz.edu.tr"
+    affiliation: "Clean Energy Technologies Institute, Yıldız Technical University, Istanbul, 34220, Türkiye"
+    orcid: "https://orcid.org/0000-0003-3761-1641"
+  - given-names: Sultan
+    family-names: Alyami
+    affiliation: "Department of Computer Science, College of Computer Science and Information Systems, Najran University, Najran 61441, Saudi Arabia"
+    orcid: "https://orcid.org/0000-0002-0371-0847"
+  - given-names: Asadullah
+    family-names: Shaikh
+    affiliation: "Department of Information Systems & Science and Engineering Research Centre, Najran University, Najran 61441, Saudi Arabia"
+    orcid: "https://orcid.org/0000-0003-4806-6159"
+keywords:
+  - multi-agent systems
+  - large language models
+  - failure taxonomy
+  - network topology
+  - mixed-effects models

@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Secrets & local environment
+.env
+
+# Upstream corpus (>100 MB; download from Hugging Face mcemri/MAST-Data)
+data/MAD_full_dataset.json
+
+# OS / IDE / Office lock files
+.DS_Store
+Thumbs.db
+*.tmp
+~$*.docx
+
+# Local scratch & ad-hoc evaluation outputs
+temp/
+results/*
+!results/README.md
+!results/dormancy_30/
+!results/stress_5_fresh/
+!results/stress_hard5/
