@@ -234,10 +234,10 @@ def make_figure7(nov: Dict[str, Any], emp: Dict[str, Any]) -> None:
     b1_f1 = [pref[k]["b1_cat_f1"] for k in keys]
     pct_full_50 = 100.0 * m3_f1[2] / max(1e-9, m3_f1[4])
 
-    ax1.errorbar(pcts, m3_f1, yerr=m3_sd, marker="o", lw=2.3, capsize=4, color="#1d4ed8", label="M3 Prefix Topology: Cat F1")
-    ax1.plot(pcts, m3_auc, marker="s", lw=2.2, ls="-.", color="#0284c7", label="M3 Prefix Topology: Cat AUROC")
-    ax1.plot(pcts, m3_mode, marker="^", lw=1.9, ls=":", color="#7c3aed", label="M3 Prefix Topology: 14-Mode F1")
-    ax1.plot(pcts, b1_f1, marker="D", lw=2.0, ls="--", color="#64748b", label="B1 Prefix Volume Only: Cat F1")
+    ax1.errorbar(pcts, m3_f1, yerr=m3_sd, marker="o", lw=2.3, capsize=4, color="#1d4ed8", label="M3 Combined (Vol+Topo+Tok): Cat F1")
+    ax1.plot(pcts, m3_auc, marker="s", lw=2.2, ls="-.", color="#0284c7", label="M3 Combined (Vol+Topo+Tok): Cat AUROC")
+    ax1.plot(pcts, m3_mode, marker="^", lw=1.9, ls=":", color="#7c3aed", label="M3 Combined (Vol+Topo+Tok): 14-Mode F1")
+    ax1.plot(pcts, b1_f1, marker="D", lw=2.0, ls="--", color="#64748b", label="B1-4 Prefix Vol (Matched RF): Cat F1")
 
     ax1.axvline(100, color="#dc2626", lw=1.8, ls="--", alpha=0.85)
     ax1.axvspan(95.5, 103.5, color="#fee2e2", alpha=0.45)

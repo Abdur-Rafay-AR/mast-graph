@@ -271,6 +271,62 @@ def evaluate_cv_tier(
     }
 
 
+def evaluate_always_yes_baseline(
+    y_cats: np.ndarray,
+    y_modes: np.ndarray,
+    y_strat: np.ndarray,
+    mas_names: Optional[np.ndarray] = None,
+    n_splits: int = 5,
+    random_state: int = 42,
+) -> Dict[str, Any]:
+    """Evaluate the trivial always-positive baseline matching the CV and LOFOG protocols.
+
+    Macro-category F1 is defined as the unweighted mean of positive-class binary F1
+    scores across the four macro targets (success and Categories 1--3); 14-mode F1 is
+    the unweighted mean of positive-class binary F1 scores across active modes.
+    """
+    splitter = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+    cat_f1s, mode_f1s = [], []
+    for tr, te in splitter.split(y_cats, y_strat):
+        cat_f1s.append(
+            float(np.mean([
+                f1_score(y_cats[te, j], np.ones(len(te), dtype=int), zero_division=0)
+                for j in range(y_cats.shape[1])
+                if len(np.unique(y_cats[tr, j])) >= 2 and len(np.unique(y_cats[te, j])) >= 2
+            ]))
+        )
+        mode_f1s.append(
+            float(np.mean([
+                f1_score(y_modes[te, j], np.ones(len(te), dtype=int), zero_division=0)
+                for j in range(y_modes.shape[1])
+                if len(np.unique(y_modes[tr, j])) >= 2 and len(np.unique(y_modes[te, j])) >= 2
+            ]))
+        )
+    out: Dict[str, Any] = {
+        "cat_f1_mean": float(np.mean(cat_f1s)),
+        "cat_f1_sd": float(np.std(cat_f1s)),
+        "cat_f1_ci95": compute_metric_ci(cat_f1s, random_state=random_state),
+        "cat_auc_mean": 0.5,
+        "mode14_f1_mean": float(np.mean(mode_f1s)),
+        "mode14_f1_sd": float(np.std(mode_f1s)),
+        "mode14_f1_ci95": compute_metric_ci(mode_f1s, random_state=random_state),
+        "mode14_auc_mean": 0.5,
+    }
+    if mas_names is not None:
+        lofog_cf = []
+        for held_fw in pd.unique(mas_names):
+            te = mas_names == held_fw
+            fc = [
+                f1_score(y_cats[te, j], np.ones(int(np.sum(te)), dtype=int), zero_division=0)
+                for j in range(y_cats.shape[1])
+                if len(np.unique(y_cats[te, j])) >= 2
+            ]
+            lofog_cf.append(float(np.mean(fc)) if fc else 0.0)
+        out["lofog_cat_f1_mean"] = float(np.mean(lofog_cf))
+        out["lofog_cat_f1_sd"] = float(np.std(lofog_cf))
+    return out
+
+
 def evaluate_lofog(
     x_mat: np.ndarray,
     mas_names: np.ndarray,

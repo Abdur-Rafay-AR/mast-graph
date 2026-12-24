@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 import numpy as np
 
 from mast_graph.constants import METRIC_NAMES, MODES_14
-from mast_graph.evaluation import evaluate_cv_tier
+from mast_graph.evaluation import evaluate_always_yes_baseline, evaluate_cv_tier
 from mast_graph.intervention import evaluate_counterfactual_interventions
 from mast_graph.metrics import compute_12_metrics, extract_corpus_features
 from mast_graph.parsers import FRAMEWORK_PARSERS, parse_trace_events
@@ -324,6 +324,20 @@ class TestStatsAndIntervention(unittest.TestCase):
         res_b2 = evaluate_cv_tier(x_mat, y_cats, y_modes, y_strat, "B2", n_splits=5, groups=groups, raw_texts=texts)
         self.assertGreaterEqual(res_b2["cat_auc_mean"], 0.0)
         self.assertLessEqual(res_b2["cat_auc_mean"], 1.0)
+
+    def test_always_yes_baseline(self) -> None:
+        rng = np.random.RandomState(42)
+        n = 50
+        y_cats = (rng.rand(n, 4) < 0.6).astype(int)
+        y_modes = (rng.rand(n, 14) < 0.3).astype(int)
+        y_strat = y_cats[:, 1]
+        mas = np.array(["FW_A" if i < 25 else "FW_B" for i in range(n)])
+        res = evaluate_always_yes_baseline(y_cats, y_modes, y_strat, mas_names=mas)
+        self.assertAlmostEqual(res["cat_auc_mean"], 0.5)
+        self.assertAlmostEqual(res["mode14_auc_mean"], 0.5)
+        self.assertGreater(res["cat_f1_mean"], 0.0)
+        self.assertLessEqual(res["cat_f1_mean"], 1.0)
+        self.assertIn("lofog_cat_f1_mean", res)
 
 
 if __name__ == "__main__":

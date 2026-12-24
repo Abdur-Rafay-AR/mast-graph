@@ -1030,6 +1030,89 @@ def run_experiment_3_baselines_and_triage(
     }
 
 
+def run_experiment_4_fixed_horizon_online(
+    rows: List[Dict[str, str]],
+    parsed_cache: List[Tuple[List[Event], List[Event], set[str]]],
+    y_cats: np.ndarray,
+    y_strat: np.ndarray,
+    mas_names: np.ndarray,
+) -> Dict[str, Any]:
+    """Strict zero-leak fixed-event online horizons with and without framework controls."""
+    from sklearn.preprocessing import OneHotEncoder
+    from mast_graph.evaluation import paired_bootstrap_test
+
+    fw_ohe = OneHotEncoder(sparse_output=False).fit_transform(mas_names.reshape(-1, 1))
+    specs = [("k_5", 5, False), ("k_5_inflight", 5, True), ("k_10", 10, False)]
+    results: Dict[str, Any] = {}
+    for label, k, inflight_only in specs:
+        mask = np.array([len(e_at) >= k for (_, e_at, _) in parsed_cache]) if inflight_only else None
+        x_m1, x_m2, x_m3, x_b12, x_b14, x_b15 = [], [], [], [], [], []
+        idxs = []
+        for i, (_, e_at, _) in enumerate(parsed_cache):
+            if mask is not None and not mask[i]:
+                continue
+            idxs.append(i)
+            sub_at = e_at[:k]
+            sub_a = [
+                (u, [v for v in recs if not v.startswith("Tool_")], tok)
+                for (u, recs, tok) in sub_at
+                if not u.startswith("Tool_")
+            ]
+            sub_a = [(u, recs, tok) for (u, recs, tok) in sub_a if recs]
+            sub_at_e = sub_at[: max(1, len(sub_at) // 3)] if sub_at else []
+            ma = compute_12_metrics(sub_a, None, normalize_broadcast=True)
+            mat = compute_12_metrics(sub_at, None, normalize_broadcast=True)
+            mate = compute_12_metrics(sub_at_e, None, normalize_broadcast=True)
+            tok_sum = sum(t for _, _, t in sub_at)
+            v1 = [ma[m] for m in METRIC_NAMES]
+            v2 = [mat[m] for m in METRIC_NAMES] + [mat[m] - mate[m] for m in METRIC_NAMES]
+            b12 = np.log1p([ma["n_events"], ma["n_nodes"]])
+            b14 = np.log1p([ma["n_events"], ma["n_nodes"], mat["n_events"], mat["n_nodes"]])
+            b15 = np.log1p([ma["n_events"], ma["n_nodes"], mat["n_events"], mat["n_nodes"], tok_sum])
+            m3 = np.concatenate([b15, v1, v2, [ma["n_edges_simple"], mat["n_edges_simple"]]])
+            x_m1.append(v1)
+            x_m2.append(v2)
+            x_m3.append(m3)
+            x_b12.append(b12)
+            x_b14.append(b14)
+            x_b15.append(b15)
+
+        idx_arr = np.asarray(idxs)
+        yc, ys, fw = y_cats[idx_arr], y_strat[idx_arr], fw_ohe[idx_arr]
+        xm2, xm3 = np.asarray(x_m2), np.asarray(x_m3)
+        xb12, xb14, xb15 = np.asarray(x_b12), np.asarray(x_b14), np.asarray(x_b15)
+        tiers = {
+            "B1_4": xb14,
+            "B1_5": xb15,
+            "M2": xm2,
+            "M3": xm3,
+            "FW_only": fw,
+            "FW_B1_2": np.hstack([fw, xb12]),
+            "FW_B1_4": np.hstack([fw, xb14]),
+            "FW_B1_5": np.hstack([fw, xb15]),
+            "FW_M2": np.hstack([fw, xm2]),
+            "FW_B1_4_M2": np.hstack([fw, xb14, xm2]),
+            "FW_M3": np.hstack([fw, xm3]),
+        }
+        cv_out = {tname: eval_binary_matrix_cv(xmat, yc, ys, linear=False) for tname, xmat in tiers.items()}
+        summary = {
+            tname: {
+                "cat_f1": res["f1_mean"],
+                "cat_f1_sd": res["f1_sd"],
+                "cat_auc": res["auc_mean"],
+            }
+            for tname, res in cv_out.items()
+        }
+        summary["paired_bootstrap"] = {
+            "B1_4_to_M2": paired_bootstrap_test(yc, cv_out["B1_4"]["oof_preds"], cv_out["M2"]["oof_preds"]),
+            "FW_B1_4_to_FW_M2": paired_bootstrap_test(yc, cv_out["FW_B1_4"]["oof_preds"], cv_out["FW_M2"]["oof_preds"]),
+            "FW_B1_4_to_FW_B1_4_M2": paired_bootstrap_test(yc, cv_out["FW_B1_4"]["oof_preds"], cv_out["FW_B1_4_M2"]["oof_preds"]),
+            "FW_B1_5_to_FW_M3": paired_bootstrap_test(yc, cv_out["FW_B1_5"]["oof_preds"], cv_out["FW_M3"]["oof_preds"]),
+        }
+        results[label] = {"n": len(idx_arr), **summary}
+    return results
+
+
 def main() -> int:
     rows, raw_data = load_aligned_corpus()
     rows = [r for r in rows if int(r["is_unique_nonempty"]) == 1]
@@ -1050,12 +1133,14 @@ def main() -> int:
     exp3 = run_experiment_3_baselines_and_triage(
         rows, raw_texts, parsed_cache, y_cats, y_modes, y_strat, mas_names
     )
+    exp4 = run_experiment_4_fixed_horizon_online(rows, parsed_cache, y_cats, y_strat, mas_names)
 
     out = {
         "n_unique_eval": len(rows),
         "experiment_1_early_prefix": exp1,
         "experiment_2_cascade_amplification": exp2,
         "experiment_3_baselines_and_triage": exp3,
+        "experiment_4_fixed_horizon_online": exp4,
     }
     out_path = REPO_ROOT / "data" / "mast_graph_novelty_results.json"
     with open(out_path, "w", encoding="utf-8") as f:
